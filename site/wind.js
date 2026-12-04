@@ -5,7 +5,7 @@ const scene=new THREE.Scene();scene.background=new THREE.Color(0x09131f);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));$('view').append(renderer.domElement);
 const camera=new THREE.PerspectiveCamera(42,1,.1,1000);camera.position.set(0,125,145);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
-const W=138,H=100,midLon=-75,midLat=-20, N=3500,T=22;
+const W=138,H=100,midLon=-75,midLat=-20, N=3500,T=80;
 const X=lon=>lon-midLon,Z=lat=>midLat-lat;
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(W,H),new THREE.MeshBasicMaterial({color:0x122b3d,side:THREE.DoubleSide}));floor.rotation.x=-Math.PI/2;scene.add(floor);
 const grid=[];for(let lon=-140;lon<=-10;lon+=10)grid.push(X(lon),.015,Z(-70),X(lon),.015,Z(30));for(let lat=-70;lat<=30;lat+=10)grid.push(X(-144),.015,Z(lat),X(-6),.015,Z(lat));
