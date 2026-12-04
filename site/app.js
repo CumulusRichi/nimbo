@@ -11,4 +11,4 @@ for(const [attr,id] of [['mode','windMode'],['terrain','terrain']]){
 }
 $('windMin').addEventListener('input',()=>{$('windMinValue').value=$('windMin').value;});
 $('windMode').addEventListener('change',()=>{$('badge').textContent=$('windMode').value==='3d'?'Circulación U, V, omega · experimental':'Flujo horizontal · alturas geopotenciales';});
-import('./wind.js?v=100').catch(e=>{$('error').textContent=e.message;console.error(e);});
+import('./wind.js?v=111').catch(e=>{$('error').textContent=e.message;console.error(e);});
