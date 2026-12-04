@@ -57,7 +57,7 @@ vec4 field(vec2 ll){vec4 a=fieldOne(windA,ll);if(blendTime<=0.)return a;vec4 b=f
 `;
 const simVert=`void main(){gl_Position=vec4(position.xy,0.,1.);}`;
 const simFrag=`
-uniform highp sampler2D state;uniform vec2 stateSize;uniform float rows,tick,stepSize,initial,verticalMotion;
+uniform highp sampler2D state;uniform vec2 stateSize;uniform float rows,tick,stepSize,initial;
 uniform highp sampler2D seeds;uniform float seedCount,seedWidth;
 ${fieldGLSL}
 ${volumeGLSL}
@@ -72,8 +72,8 @@ void main(){
  if(useVolume>.5){
   vec4 f=volumeField(p.xyz);
   if(p.w>=0.&&p.w<120.+180.*hash(id+vec2(17.,43.))&&hash(id+vec2(mod(tick,4093.)*.731,mod(tick,4093.)*1.117))>.002&&f.w>-1e19){
-   vec3 mid=p.xyz+.5*vec3(delta(p.xy,f.xy),f.w*stepSize*111000./100.*verticalMotion);vec4 fm=volumeField(mid);
-   if(fm.w>-1e19){vec3 end=p.xyz+vec3(delta(mid.xy,fm.xy),fm.w*stepSize*111000./100.*verticalMotion);if(volumeField(end).w>-1e19){gl_FragColor=vec4(end,p.w+1.);return;}}
+   vec3 mid=p.xyz+.5*vec3(delta(p.xy,f.xy),f.w*stepSize*111000./100.);vec4 fm=volumeField(mid);
+   if(fm.w>-1e19){vec3 end=p.xyz+vec3(delta(mid.xy,fm.xy),fm.w*stepSize*111000./100.);if(volumeField(end).w>-1e19){gl_FragColor=vec4(end,p.w+1.);return;}}
   }
   if(seedCount>0.)for(int k=0;k<8;k++){float st=mod(tick,4093.);vec2 key=id+vec2(st*1.713+float(k)*41.2,st*.917+float(k)*19.3);vec3 llp=vec3(seedAt(min(seedCount-1.,floor(hash(key)*seedCount))),seedPressure);if(volumeField(llp).w>-1e19){gl_FragColor=vec4(llp,0.);return;}}
   gl_FragColor=vec4(0.,0.,0.,-1.);return;
@@ -86,7 +86,7 @@ void main(){
 const ribbonVert=`
 attribute vec2 particle;
 uniform highp sampler2D state,windA,windB;uniform vec2 stateSize,gridSize,viewport;uniform float rows,trailLength,thickness,heightScale,isSurface,blendTime;
-uniform float windMin,windMax;
+uniform float windMin;
 ${volumeGLSL}
 varying float vAlpha,vSide;varying vec3 vColor;
 vec4 hist(float j){return texture2D(state,(particle+vec2(.5,j*rows+.5))/stateSize);}
@@ -101,7 +101,7 @@ void main(){
  if(useVolume>.5&&valid){valid=volumeField(first.xyz).w>-1e19&&volumeField(second.xyz).w>-1e19;}
  vec2 sampleUV=(clamp(floor(head.xy-vec2(-144.,-70.)+.5),vec2(0.),gridSize-1.)+.5)/gridSize;
  vec2 headWind=useVolume>.5?volumeField(head.xyz).xy:mix(texture2D(windA,sampleUV).xy,texture2D(windB,sampleUV).xy,blendTime);
- float speed=length(headWind);valid=valid&&speed>=windMin&&speed<=windMax;
+ float speed=length(headWind);valid=valid&&speed>=windMin;
  if(!valid){vAlpha=0.;vSide=side;vColor=vec3(0.);gl_Position=vec4(2.,2.,2.,1.);return;}
  vec4 p=hist(j),a=hist(max(0.,j-1.)),b=hist(min(trailLength-1.,j+1.));
  if(j-1.>head.w||a.w<0.)a=p;if(j+1.>head.w||b.w<0.)b=p;if(useVolume>.5){if(volumeField(a.xyz).w<-1e19)a=p;if(volumeField(b.xyz).w<-1e19)b=p;}
@@ -119,13 +119,13 @@ function target(w,h){return new THREE.WebGLRenderTarget(w,h,{type:THREE.FloatTyp
 class Layer{
  constructor(level,model,pack,n,volume){this.volumeMode=!!volume;this.level=level;this.model=model;this.n=n;this.rows=Math.ceil(n/COLS);this.r=target(COLS,this.rows*HISTORY);this.w=target(COLS,this.rows*HISTORY);this.initial=true;
  const common={windA:{value:null},windB:{value:null},gridSize:{value:new THREE.Vector2(139,101)},blendTime:{value:0},volumeA:{value:null},volumeB:{value:null},useVolume:{value:volume?1:0},seedPressure:{value:Number(level)||0}};this.common=common;
- this.sim=new THREE.ShaderMaterial({precision:"highp",vertexShader:simVert,fragmentShader:simFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},tick:{value:0},stepSize:{value:0},verticalMotion:{value:1},initial:{value:1},seeds:{value:null},seedCount:{value:0},seedWidth:{value:128}},depthTest:false,depthWrite:false,blending:THREE.NoBlending});
- this.mat=new THREE.ShaderMaterial({precision:"highp",vertexShader:ribbonVert,fragmentShader:ribbonFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},viewport:{value:viewport},trailLength:{value:40},thickness:{value:2.75},heightScale:{value:30},isSurface:{value:level==='10m'?1:0},brightness:{value:.85},windMin:{value:0},windMax:{value:200}},transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.NormalBlending});
+ this.sim=new THREE.ShaderMaterial({precision:"highp",vertexShader:simVert,fragmentShader:simFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},tick:{value:0},stepSize:{value:0},initial:{value:1},seeds:{value:null},seedCount:{value:0},seedWidth:{value:128}},depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+ this.mat=new THREE.ShaderMaterial({precision:"highp",vertexShader:ribbonVert,fragmentShader:ribbonFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},viewport:{value:viewport},trailLength:{value:40},thickness:{value:2.75},heightScale:{value:30},isSurface:{value:level==='10m'?1:0},brightness:{value:.85},windMin:{value:0}},transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.NormalBlending});
  const pos=[],indices=[];for(let j=0;j<HISTORY-1;j++){const k=4*j;pos.push(j,-1,0,j,1,0,j,-1,1,j,1,1);indices.push(k,k+1,k+2,k+1,k+3,k+2);}const ids=new Float32Array(n*2);for(let i=0;i<n;i++){ids[2*i]=i%COLS;ids[2*i+1]=Math.floor(i/COLS);}this.g=new THREE.InstancedBufferGeometry();this.g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));this.g.setAttribute('particle',new THREE.InstancedBufferAttribute(ids,2));this.g.setIndex(indices);this.g.instanceCount=n;this.obj=new THREE.Mesh(this.g,this.mat);this.obj.frustumCulled=false;this.obj.visible=false;scene.add(this.obj);this.setPack(pack,volume);}
  setPack(pack,volume){const next=volume?acquireVolume(volume):null;this.disposeFields();this.volume=next;if(next){this.common.volumeA.value=next.a;this.common.volumeB.value=next.b;}const a=unpack(pack.a,pack.m),b=pack.a===pack.b?a:unpack(pack.b,pack.m);this.a=a;this.b=b;this.common.windA.value=a;this.common.windB.value=b;if(!next){this.common.volumeA.value=a;this.common.volumeB.value=b;}this.common.blendTime.value=0;const seed=next?volumeSeeds(next,this.level):seedTexture(a,b);this.seed=seed.tex;this.sim.uniforms.seeds.value=seed.tex;this.sim.uniforms.seedCount.value=seed.count;this.sim.uniforms.seedWidth.value=seed.width;}
  disposeFields(){releaseVolume(this.volume);this.volume=null;if(this.seed)this.seed.dispose();if(this.a)this.a.dispose();if(this.b&&this.b!==this.a)this.b.dispose();}
- step(blend){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=12000*STEP*Number($('speed').value)/111000;u.verticalMotion.value=Number($('verticalMotion').value);u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
- draw(blend){this.common.blendTime.value=blend;const u=this.mat.uniforms;u.trailLength.value=Number($('length').value);u.thickness.value=Number($('width').value);u.heightScale.value=Number($('height').value);u.brightness.value=Number($('brightness').value);u.windMin.value=Number($('windMin').value);u.windMax.value=Number($('windMax').value);this.g.setDrawRange(0,(u.trailLength.value-1)*6);}
+ step(blend){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=12000*STEP*Number($('speed').value)/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
+ draw(blend){this.common.blendTime.value=blend;const u=this.mat.uniforms;u.trailLength.value=Number($('length').value);u.thickness.value=Number($('width').value);u.heightScale.value=Number($('height').value);u.brightness.value=Number($('brightness').value);u.windMin.value=Number($('windMin').value);this.g.setDrawRange(0,(u.trailLength.value-1)*6);}
  counts(){if(this.initial)return [0,0,this.n];const out=new Float32Array(COLS*this.rows*4);renderer.readRenderTargetPixels(this.r,0,0,COLS,this.rows,out);let live=0,trail=0;for(let i=0;i<this.n;i++){const age=out[i*4+3];if(Number.isFinite(age)&&age>=0){live++;if(age>=1)trail++;}}return [live,trail,this.n];}
  dispose(){scene.remove(this.obj);this.g.dispose();this.mat.dispose();this.sim.dispose();this.r.dispose();this.w.dispose();this.disposeFields();}
 }
