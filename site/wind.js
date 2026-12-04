@@ -46,8 +46,8 @@ void main(){
  vec2 cell=floor(gl_FragCoord.xy);float j=floor(cell.y/rows);vec2 id=vec2(cell.x,mod(cell.y,rows));
  if(j>0.){gl_FragColor=initial>.5?vec4(0.,0.,0.,-1.):old(cell-vec2(0.,rows));return;}
  vec4 p=initial>.5?vec4(0.,0.,0.,-1.):old(id);vec4 f=field(p.xy);
- if(p.w>=0.&&tick-p.w<120.+150.*hash(id+vec2(17.,43.))&&f.a>.5){vec2 mid=p.xy+.5*delta(p.xy,f.xy);vec4 fm=field(mid);if(fm.a>.5){vec2 ll=p.xy+delta(mid,fm.xy);vec4 end=field(ll);if(end.a>.5){gl_FragColor=vec4(ll,end.z,p.w);return;}}}
- for(int k=0;k<5;k++){vec2 seed=id+vec2(tick*1.713+float(k)*41.2,tick*.917+float(k)*19.3);vec2 ll=vec2(-143.95,-69.95)+vec2(hash(seed),hash(seed+vec2(81.5,31.1)))*vec2(137.9,99.9);vec4 v=field(ll);if(v.a>.5){gl_FragColor=vec4(ll,v.z,tick);return;}}
+ if(p.w>=0.&&tick-p.w<100.+140.*hash(id+vec2(17.,43.))&&hash(id+vec2(mod(tick,4093.)*0.731,mod(tick,4093.)*1.117))>.004&&f.a>.5){vec2 mid=p.xy+.5*delta(p.xy,f.xy);vec4 fm=field(mid);if(fm.a>.5){vec2 ll=p.xy+delta(mid,fm.xy);vec4 end=field(ll);if(end.a>.5){gl_FragColor=vec4(ll,end.z,p.w);return;}}}
+ for(int k=0;k<12;k++){float seedTick=mod(tick,4093.);vec2 seed=id+vec2(seedTick*1.713+float(k)*41.2,seedTick*.917+float(k)*19.3);vec2 ll=vec2(-143.95,-69.95)+vec2(hash(seed),hash(seed+vec2(81.5,31.1)))*vec2(137.9,99.9);vec4 v=field(ll);if(v.a>.5){gl_FragColor=vec4(ll,v.z,tick);return;}}
  gl_FragColor=vec4(0.,0.,0.,-1.);
 }`;
 const ribbonVert=`
@@ -58,12 +58,19 @@ vec4 hist(float j){return texture2D(state,(particle+vec2(.5,j*rows+.5))/stateSiz
 vec4 projectPoint(vec4 p){float h=isSurface>.5?.07:max(.07,p.z/111000.*heightScale);return projectionMatrix*modelViewMatrix*vec4(p.x+75.,h,-20.-p.y,1.);}
 vec3 palette(float s){vec3 a=vec3(.404,.910,.980),b=vec3(.400,.902,.659),c=vec3(.973,.882,.416),d=vec3(.984,.463,.333);float v=clamp(s/20.,0.,3.);return v<1.?mix(a,b,v):v<2.?mix(b,c,v-1.):mix(c,d,v-2.);}
 void main(){
- float j=position.x,side=position.y;vec4 head=hist(0.),p=hist(j),a=hist(max(0.,j-1.)),b=hist(min(trailLength-1.,j+1.));
- bool valid=head.w>=0.&&p.w==head.w; if(!valid)p=head;if(a.w!=head.w)a=p;if(b.w!=head.w)b=p;
- vec4 clip=projectPoint(p),ca=projectPoint(a),cb=projectPoint(b);vec2 tangent=(ca.xy/max(ca.w,.001)-cb.xy/max(cb.w,.001))*viewport;float mag=length(tangent);vec2 normal=mag>.0001?vec2(-tangent.y,tangent.x)/mag:vec2(0.,1.);
+ float seg=position.x,side=position.y,j=seg+position.z;
+ vec4 head=hist(0.),first=hist(seg),second=hist(seg+1.);
+ // Both endpoints must belong to the current particle generation.
+ bool valid=head.w>=0.&&first.w==head.w&&second.w==head.w&&seg+1.<trailLength;
+ if(!valid){vAlpha=0.;vSide=side;vColor=vec3(0.);gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec4 p=hist(j),a=hist(max(0.,j-1.)),b=hist(min(trailLength-1.,j+1.));
+ if(a.w!=head.w)a=p;if(b.w!=head.w)b=p;
+ vec4 clip=projectPoint(p),ca=projectPoint(a),cb=projectPoint(b);
+ if(projectPoint(first).w<=.001||projectPoint(second).w<=.001){vAlpha=0.;vSide=side;vColor=vec3(0.);gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec2 tangent=(ca.xy/max(ca.w,.001)-cb.xy/max(cb.w,.001))*viewport;float mag=length(tangent);vec2 normal=mag>.0001?vec2(-tangent.y,tangent.x)/mag:vec2(0.,1.);
  float life=clamp(1.-j/max(1.,trailLength-1.),0.,1.);float width=thickness*(.12+.88*pow(life,.55));clip.xy+=normal*side*width/viewport*clip.w;
  vec2 uv=(clamp(floor(head.xy-vec2(-144.,-70.)+.5),vec2(0.),gridSize-1.)+.5)/gridSize;vec2 wind=mix(texture2D(windA,uv).xy,texture2D(windB,uv).xy,blendTime);
- vColor=mix(palette(length(wind)),vec3(1.),.32*pow(life,6.));vAlpha=valid&&clip.w>0.&&j<trailLength?pow(life,.75):0.;vSide=side;gl_Position=valid?clip:projectPoint(head);
+ vColor=mix(palette(length(wind)),vec3(1.),.32*pow(life,6.));vAlpha=pow(life,.75);vSide=side;gl_Position=clip;
 }`;
 const ribbonFrag=`uniform float brightness;varying float vAlpha,vSide;varying vec3 vColor;void main(){float edge=1.-smoothstep(.3,1.,abs(vSide));float alpha=vAlpha*edge*brightness;if(alpha<.008)discard;gl_FragColor=vec4(vColor,alpha);}`;
 const simScene=new THREE.Scene(),simCam=new THREE.Camera();const simQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2));simQuad.frustumCulled=false;simScene.add(simQuad);
@@ -74,10 +81,10 @@ class Layer{
  const common={windA:{value:null},windB:{value:null},gridSize:{value:new THREE.Vector2(139,101)},blendTime:{value:0}};this.common=common;
  this.sim=new THREE.ShaderMaterial({vertexShader:simVert,fragmentShader:simFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},tick:{value:0},stepSize:{value:0},initial:{value:1}},depthTest:false,depthWrite:false});
  this.mat=new THREE.ShaderMaterial({vertexShader:ribbonVert,fragmentShader:ribbonFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},viewport:{value:viewport},trailLength:{value:40},thickness:{value:2.75},heightScale:{value:30},isSurface:{value:level==='10m'?1:0},brightness:{value:.85}},transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.NormalBlending});
- const pos=[],indices=[];for(let j=0;j<HISTORY;j++){pos.push(j,-1,0,j,1,0);if(j<HISTORY-1){const k=2*j;indices.push(k,k+1,k+2,k+1,k+3,k+2);}}const ids=new Float32Array(n*2);for(let i=0;i<n;i++){ids[2*i]=i%COLS;ids[2*i+1]=Math.floor(i/COLS);}this.g=new THREE.InstancedBufferGeometry();this.g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));this.g.setAttribute('particle',new THREE.InstancedBufferAttribute(ids,2));this.g.setIndex(indices);this.g.instanceCount=n;this.obj=new THREE.Mesh(this.g,this.mat);this.obj.frustumCulled=false;scene.add(this.obj);this.setPack(pack);}
+ const pos=[],indices=[];for(let j=0;j<HISTORY-1;j++){const k=4*j;pos.push(j,-1,0,j,1,0,j,-1,1,j,1,1);indices.push(k,k+1,k+2,k+1,k+3,k+2);}const ids=new Float32Array(n*2);for(let i=0;i<n;i++){ids[2*i]=i%COLS;ids[2*i+1]=Math.floor(i/COLS);}this.g=new THREE.InstancedBufferGeometry();this.g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));this.g.setAttribute('particle',new THREE.InstancedBufferAttribute(ids,2));this.g.setIndex(indices);this.g.instanceCount=n;this.obj=new THREE.Mesh(this.g,this.mat);this.obj.frustumCulled=false;this.obj.visible=false;scene.add(this.obj);this.setPack(pack);}
  setPack(pack){const a=unpack(pack.a,pack.m),b=pack.a===pack.b?a:unpack(pack.b,pack.m);this.disposeFields();this.a=a;this.b=b;this.common.windA.value=a;this.common.windB.value=b;this.common.blendTime.value=0;}
  disposeFields(){if(this.a)this.a.dispose();if(this.b&&this.b!==this.a)this.b.dispose();}
- step(blend){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=12000*STEP*Number($('speed').value)/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;}
+ step(blend){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=12000*STEP*Number($('speed').value)/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
  draw(blend){this.common.blendTime.value=blend;const u=this.mat.uniforms;u.trailLength.value=Number($('length').value);u.thickness.value=Number($('width').value);u.heightScale.value=Number($('height').value);u.brightness.value=Number($('brightness').value);this.g.setDrawRange(0,(u.trailLength.value-1)*6);}
  dispose(){scene.remove(this.obj);this.g.dispose();this.mat.dispose();this.sim.dispose();this.r.dispose();this.w.dispose();this.disposeFields();}
 }
