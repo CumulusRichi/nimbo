@@ -1,0 +1,8 @@
+const cache=new Map();
+export async function get(url,json=false){if(cache.has(url)){const p=cache.get(url);cache.delete(url);cache.set(url,p);return p;}const p=(async()=>{const r=await fetch(url);if(!r.ok)throw Error(`${r.status}: ${url}`);if(json)return r.json();let b=await r.arrayBuffer();const h=new Uint8Array(b,0,Math.min(2,b.byteLength));if(h[0]===31&&h[1]===139)b=await new Response(new Response(b).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();return b;})();cache.set(url,p);while(cache.size>40)cache.delete(cache.keys().next().value);try{return await p;}catch(e){cache.delete(url);throw e;}}
+
+export function scalarLoader(get,field,shape){
+ const cache=new Map();
+ async function load(model,t){const base=`site/assets/${model}/${field}/`,m=await get(base+'meta.json?v=90',true);if(m.shape.join()!==shape.join()||m.scale!==.1||m.missing!==-32768||m.encoding!=='delta-row-u16-gzip'||t<0||t>=m.times.length)throw Error('Metadatos '+field+' incompatibles');async function read(k){const key=base+k;if(!cache.has(key)){const p=get(base+String(k).padStart(3,'0')+'.bin.gz?v=90').then(buf=>{const n=shape.reduce((a,b)=>a*b),nx=shape.at(-1);if(buf.byteLength!==n*2)throw Error('Longitud '+field+' incorrecta');const d=new DataView(buf),out=new Int16Array(n);for(let i=0;i<n;i+=nx){let q=0;for(let j=0;j<nx;j++){q=(q+d.getUint16((i+j)*2,true))&65535;out[i+j]=q;}}return out;});cache.set(key,p);p.catch(()=>cache.delete(key));while(cache.size>6)cache.delete(cache.keys().next().value);}return cache.get(key);}const next=Math.min(t+1,m.times.length-1);const [a,b]=await Promise.all([read(t),read(next)]);return {m,a,b};}
+ return load;
+}
