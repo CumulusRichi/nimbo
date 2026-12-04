@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native 0.25 degree wind, shared pressure files, row delta + gzip 6."""
+"""Sampled 0.5 degree wind, shared pressure files, row delta + gzip 6."""
 import gzip, json, time
 from pathlib import Path
 import numpy as np
@@ -27,12 +27,13 @@ def encode(path):
         for name,unit in zip(NAMES+['ugrd10m','vgrd10m'],UNITS+['m/s','m/s']):
             dims=('time','lev','latitude','longitude') if name in NAMES else ('time','latitude','longitude')
             if ds[name].units!=unit or ds[name].dimensions!=dims: raise ValueError(f'Unexpected {name} metadata')
+        ny,nx=201,277
         folder=ROOT/'data'/model/'wind'; (folder/'surface').mkdir(parents=True,exist_ok=True); (folder/'pressure').mkdir(exist_ok=True)
         # A missing manifest prevents use of an incomplete run.
         (folder/'meta.json').unlink(missing_ok=True)
         def read(name,t,k=None):
             a=ds[name][t,iy,ix] if k is None else ds[name][t,k,iy,ix]
-            return np.ma.asarray(a,dtype=np.float64).filled(np.nan)
+            return np.ma.asarray(a,dtype=np.float64).filled(np.nan)[::2,::2]
         def pack(fields,scales,masks):
             out=np.full((len(fields),ny,nx),MISSING,dtype='<i2')
             for c,(a,s,valid) in enumerate(zip(fields,scales,masks)):
@@ -52,7 +53,7 @@ def encode(path):
                 # Preserve horizontal validity even when omega alone is missing.
                 total+=write_frame(folder/'pressure'/f'{p}_{name}',pack(fields,SCALES,[valid]*3+[valid & np.isfinite(fields[3])]))
             print(f'{model} +{times[t]} h | cumulative {total/2**20:.2f} MiB',flush=True)
-        meta=dict(format_version=4,encoding='delta-row-u16-gzip',model=model,forecast_date=ds.forecast_date,levels=LEVELS,shape=[ny,nx],components=NAMES,scales=SCALES,units=UNITS,dtype='int16',byte_order='little',missing_value=MISSING,layout='component,latitude,longitude',grid=dict(west=-144,east=-6,south=-70,north=30,dx=.25,dy=.25),times=times.tolist(),time_units=ds['time'].units,frames=frames)
+        meta=dict(format_version=4,encoding='delta-row-u16-gzip',model=model,forecast_date=ds.forecast_date,levels=LEVELS,shape=[ny,nx],components=NAMES,scales=SCALES,units=UNITS,dtype='int16',byte_order='little',missing_value=MISSING,layout='component,latitude,longitude',grid=dict(west=-144,east=-6,south=-70,north=30,dx=.5,dy=.5),times=times.tolist(),time_units=ds['time'].units,frames=frames)
         (folder/'meta.json').write_text(json.dumps(meta,indent=2,allow_nan=False)); print(f'{model}: {total/2**20:.2f} MiB | {time.perf_counter()-start:.1f}s',flush=True)
 
 if __name__=='__main__':

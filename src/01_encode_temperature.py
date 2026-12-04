@@ -1,239 +1,26 @@
 #!/usr/bin/env python3
-
-import gzip
-import json
-import time
+"""T2m at 0.5 degrees, native node subsampling, row delta + gzip."""
+import gzip,json
 from pathlib import Path
-
 import numpy as np
 from netCDF4 import Dataset
-
-
-# ============================================================
-# CONFIGURACION
-# ============================================================
-
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
-
-VARIABLE = "tmp2m"
-
-WEST, EAST = -144, -6
-SOUTH, NORTH = -70, 30
-
-SCALE = 0.01
-MISSING = -32768
-COMPRESSION = 6
-
-
-# ============================================================
-# CONVERSION
-# ============================================================
-
-def encode(nc_file):
-
-    start = time.perf_counter()
-
-    with Dataset(nc_file) as ds:
-
-        model = ds.model
-        forecast_date = ds.forecast_date
-
-        lat = np.asarray(ds["latitude"][:])
-        lon = np.asarray(ds["longitude"][:])
-        times = np.asarray(ds["time"][:])
-
-        iy = np.where((lat >= SOUTH) & (lat <= NORTH))[0]
-        ix = np.where((lon >= WEST) & (lon <= EAST))[0]
-
-        lat = lat[iy]
-        lon = lon[ix]
-
-        ny = len(lat)
-        nx = len(lon)
-        nt = len(times)
-
-        if nx < 2 or ny < 2:
-            raise ValueError("Dominio sin suficientes puntos")
-
-        if not np.allclose(np.diff(lat), 0.25):
-            raise ValueError("Latitudes discontinuas o desordenadas")
-
-        if not np.allclose(np.diff(lon), 0.25):
-            raise ValueError("Longitudes discontinuas o desordenadas")
-
-        var = ds[VARIABLE]
-
-        if var.dimensions != ("time", "latitude", "longitude"):
-            raise ValueError("Dimensiones inesperadas")
-
-        if var.units != "K":
-            raise ValueError(f"Unidad inesperada: {var.units}")
-
-        output = DATA / model
-        output.mkdir(exist_ok=True)
-
-        binary_file = output / f"{VARIABLE}.bin.gz"
-
-        minimum = np.inf
-        maximum = -np.inf
-        max_error = 0.0
-        missing_count = 0
-
-        print()
-        print("=" * 60)
-        print(f"NIMBO | {model.upper()}")
-        print("=" * 60)
-        print(f"Archivo    : {nc_file.name}")
-        print(f"Variable   : {VARIABLE}")
-        print(f"Grilla     : {nx} x {ny}")
-        print(f"Tiempos    : {nt}")
-        print(f"Resolucion : 0.25 grados")
-
-        # ----------------------------------------------------
-        # Codificar cada tiempo
-        # ----------------------------------------------------
-
-        with gzip.open(binary_file, "wb",
-                       compresslevel=COMPRESSION) as stream:
-
-            for t in range(nt):
-
-                field = np.ma.asarray(
-                    var[t, iy, ix],
-                    dtype=np.float64
-                ).filled(np.nan)
-
-                # Kelvin -> Celsius
-                field -= 273.15
-
-                valid = np.isfinite(field)
-
-                missing_count += int(np.count_nonzero(~valid))
-
-                packed = np.full(
-                    (ny, nx),
-                    MISSING,
-                    dtype="<i2"
-                )
-
-                if np.any(valid):
-
-                    quantized = np.rint(field[valid] / SCALE)
-
-                    if np.any(
-                        (quantized < -32767) |
-                        (quantized > 32767)
-                    ):
-                        raise ValueError("Desbordamiento de int16")
-
-                    packed[valid] = quantized.astype("<i2")
-
-                    recovered = packed[valid] * SCALE
-
-                    error = np.max(
-                        np.abs(field[valid] - recovered)
-                    )
-
-                    max_error = max(max_error, float(error))
-
-                    minimum = min(
-                        minimum,
-                        float(np.min(field[valid]))
-                    )
-
-                    maximum = max(
-                        maximum,
-                        float(np.max(field[valid]))
-                    )
-
-                stream.write(packed.tobytes(order="C"))
-
-        if not np.isfinite(minimum):
-            raise ValueError("No se encontraron datos validos")
-
-        # ----------------------------------------------------
-        # Metadatos
-        # ----------------------------------------------------
-
-        metadata = {
-            "format_version": 1,
-            "model": model,
-            "forecast_date": forecast_date,
-
-            "variable": VARIABLE,
-            "long_name": "Temperature at 2 meters",
-            "units": "degC",
-
-            "dtype": "int16",
-            "byte_order": "little",
-            "compression": "gzip",
-
-            "scale_factor": SCALE,
-            "add_offset": 0,
-            "missing_value": MISSING,
-
-            "dimensions": ["time", "latitude", "longitude"],
-            "shape": [nt, ny, nx],
-            "order": "C",
-
-            "grid": {
-                "nx": nx,
-                "ny": ny,
-                "west": float(lon[0]),
-                "east": float(lon[-1]),
-                "south": float(lat[0]),
-                "north": float(lat[-1]),
-                "dx": 0.25,
-                "dy": 0.25
-            },
-
-            "times": times.tolist(),
-            "time_units": ds["time"].units,
-
-            "minimum": minimum,
-            "maximum": maximum,
-
-            "binary_file": binary_file.name
-        }
-
-        with open(output / "meta.json", "w") as stream:
-            json.dump(metadata, stream, indent=2, allow_nan=False)
-
-        # ----------------------------------------------------
-        # Estadisticas
-        # ----------------------------------------------------
-
-        original_bytes = nt * ny * nx * 4
-        packed_bytes = nt * ny * nx * 2
-        compressed_bytes = binary_file.stat().st_size
-
-        elapsed = time.perf_counter() - start
-
-        print("-" * 60)
-        print(f"Temperatura minima : {minimum:.2f} C")
-        print(f"Temperatura maxima : {maximum:.2f} C")
-        print(f"Datos faltantes    : {missing_count}")
-        print(f"Float32 original  : {original_bytes / 1024**2:.2f} MiB")
-        print(f"Int16 sin gzip     : {packed_bytes / 1024**2:.2f} MiB")
-        print(f"Int16 con gzip     : {compressed_bytes / 1024**2:.2f} MiB")
-        print(f"Reduccion          : {100 * (1 - compressed_bytes / original_bytes):.2f}%")
-        print(f"Error maximo       : {max_error:.6f} C")
-        print(f"Tiempo de proceso  : {elapsed:.2f} s")
-        print(f"Salida             : {output}")
-        print("=" * 60)
-
-
-# ============================================================
-# EJECUCION
-# ============================================================
-
-if __name__ == "__main__":
-
-    files = sorted(DATA.glob("*.nc"))
-
-    if not files:
-        raise FileNotFoundError("No se encontraron NetCDF")
-
-    for nc_file in files:
-        encode(nc_file)
+ROOT=Path(__file__).resolve().parents[1]
+for pattern in ('ncep-gfs_*.nc','ecmwf-ifs_*.nc'):
+    files=list((ROOT/'data').glob(pattern))
+    if len(files)!=1: raise ValueError(f'Expected one file: {pattern}')
+    with Dataset(files[0]) as ds:
+        lat=np.asarray(ds['latitude'][:]); lon=np.asarray(ds['longitude'][:]); times=np.asarray(ds['time'][:])
+        iy=np.flatnonzero((lat>=-70)&(lat<=30)); ix=np.flatnonzero((lon>=-144)&(lon<=-6))
+        if len(iy)!=401 or len(ix)!=553 or not np.allclose(lat[iy],np.linspace(-70,30,401)) or not np.allclose(lon[ix],np.linspace(-144,-6,553)): raise ValueError('Unexpected grid')
+        iy=iy[::2]; ix=ix[::2]; var=ds['tmp2m']
+        if var.units!='K' or var.dimensions!=('time','latitude','longitude'): raise ValueError('Unexpected temperature metadata')
+        if not np.all(np.isfinite(times)) or not np.all(np.diff(times)>0): raise ValueError('Invalid times')
+        folder=ROOT/'data'/ds.model; folder.mkdir(exist_ok=True); (folder/'meta.json').unlink(missing_ok=True)
+        with gzip.open(folder/'tmp2m.bin.gz','wb',compresslevel=6) as f:
+            for t in range(len(times)):
+                a=np.ma.asarray(var[t,iy,ix],dtype=np.float64).filled(np.nan)-273.15
+                valid=np.isfinite(a); q=np.rint(a[valid]/.01)
+                if np.any((q<-32767)|(q>32767)): raise ValueError('int16 overflow')
+                out=np.full(a.shape,-32768,dtype='<i2'); out[valid]=q.astype('<i2'); x=out.view('<u2'); d=x.copy(); d[:,1:]=x[:,1:]-x[:,:-1]; f.write(d.tobytes())
+        m=dict(format_version=2,encoding='delta-row-u16-gzip',model=ds.model,forecast_date=ds.forecast_date,variable='tmp2m',units='degC',dtype='int16',byte_order='little',scale_factor=.01,missing_value=-32768,shape=[len(times),201,277],grid=dict(west=-144,east=-6,south=-70,north=30,dx=.5,dy=.5),times=times.tolist(),time_units=ds['time'].units,binary_file='tmp2m.bin.gz')
+        (folder/'meta.json').write_text(json.dumps(m,indent=2,allow_nan=False)); print(ds.model,(folder/'tmp2m.bin.gz').stat().st_size/2**20,'MiB')
