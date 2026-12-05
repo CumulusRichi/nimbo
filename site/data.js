@@ -1,15 +1,16 @@
+import {cachedResponse,noteMetadata} from './preload.js?v=118';
 // Shared byte-bounded caches, even when modules import with different version queries.
 const store=globalThis[Symbol.for('nimbo.data.v115')]??=( {metadata:new Map(),raw:new Map(),decoded:new Map(),pending:new Map(),dp:new Map(),rawBytes:0,decodedBytes:0,fetchMs:0,unzipMs:0,decodeMs:0,hits:0,misses:0} );
 const RAW_LIMIT=32*1024*1024,DECODE_LIMIT=48*1024*1024;
 function hit(map,key){if(!map.has(key))return undefined;const x=map.get(key);map.delete(key);map.set(key,x);return x;}
 function save(map,key,value,counter,limit){if(value.byteLength>limit)return; if(map.has(key))store[counter]-=map.get(key).byteLength;map.delete(key);map.set(key,value);store[counter]+=value.byteLength;while(store[counter]>limit){const k=map.keys().next().value;store[counter]-=map.get(k).byteLength;map.delete(k);}}
 export async function get(url,json=false){
- if(json&&store.metadata.has(url))return store.metadata.get(url);
+ if(json&&store.metadata.has(url)){const m=store.metadata.get(url);noteMetadata(url,m);return m;}
  if(!json){const b=hit(store.raw,url);if(b){store.hits++;return b;}}
  if(store.pending.has(url))return store.pending.get(url);
- store.misses++;const p=(async()=>{const t=performance.now(),r=await fetch(url);if(!r.ok)throw Error(`${r.status}: ${url}`);if(json){const m=await r.json();store.metadata.set(url,m);return m;}let b=await r.arrayBuffer();store.fetchMs=performance.now()-t;const start=performance.now(),h=new Uint8Array(b,0,Math.min(2,b.byteLength));if(h[0]===31&&h[1]===139)b=await new Response(new Response(b).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();store.unzipMs=performance.now()-start;save(store.raw,url,b,'rawBytes',RAW_LIMIT);return b;})();store.pending.set(url,p);try{return await p;}finally{store.pending.delete(url);}
+ store.misses++;const p=(async()=>{const t=performance.now(),local=!json&&await cachedResponse(url),r=local||await fetch(url);store.lastSource=local?'caché local':'red/HTTP';if(!r.ok)throw Error(`${r.status}: ${url}`);if(json){const m=await r.json();store.metadata.set(url,m);noteMetadata(url,m);return m;}let b=await r.arrayBuffer();store.fetchMs=performance.now()-t;const start=performance.now(),h=new Uint8Array(b,0,Math.min(2,b.byteLength));if(h[0]===31&&h[1]===139)b=await new Response(new Response(b).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();store.unzipMs=performance.now()-start;save(store.raw,url,b,'rawBytes',RAW_LIMIT);return b;})();store.pending.set(url,p);try{return await p;}finally{store.pending.delete(url);}
 }
-get.diagnostics=()=>`Último binario: red ${Math.round(store.fetchMs)} ms · gzip ${Math.round(store.unzipMs)} ms · delta ${Math.round(store.decodeMs)} ms\nCaché datos: ${((store.rawBytes+store.decodedBytes)/1048576).toFixed(1)} MiB · ${store.hits} aciertos`;
+get.diagnostics=()=>`Último binario: ${store.lastSource||'red/HTTP'} ${Math.round(store.fetchMs)} ms · gzip ${Math.round(store.unzipMs)} ms · delta ${Math.round(store.decodeMs)} ms\nCaché datos: ${((store.rawBytes+store.decodedBytes)/1048576).toFixed(1)} MiB · ${store.hits} aciertos`;
 export function scalarLoader(get,field,shape){
  const n=shape.reduce((a,b)=>a*b),nx=shape.at(-1);
  async function load(model,t){const base=`site/assets/${model}/${field}/`,m=await get(base+'meta.json?v=90',true);if(m.shape.join()!==shape.join()||m.scale!==.1||m.missing!==-32768||m.encoding!=='delta-row-u16-gzip'||t<0||t>=m.times.length)throw Error('Metadatos '+field+' incompatibles');

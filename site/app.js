@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import {createScene} from './scene.js?v=5';
 import {initTerrain} from './terrain.js?v=5';
 import {landMask} from './landmask.js?v=100';
-import {get} from './data.js?v=115';
+import {get} from './data.js?v=118';
+import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=118';
 import {createTemperature} from './temperature.js?v=117';
 import {createMSLP} from './mslp.js?v=117';
 import {createRH} from './rh.js?v=117';
@@ -56,6 +57,20 @@ function stop(){playing=false;syncPlay();}
 function timeTicks(){const el=$('timeTicks');if(!times.length){el.replaceChildren();return;}const indexes=[0,Math.round((times.length-1)/4),Math.round((times.length-1)/2),Math.round(3*(times.length-1)/4),times.length-1];el.replaceChildren(...indexes.map(i=>{const s=document.createElement('span');s.textContent='+'+times[i]+' h';return s;}));}
 function snapshot(t){return {t,model:$('model').value,base,air,levels:air==='wind'?[...document.querySelectorAll('.level:checked')].map(x=>x.value):[],tempLevels:air==='temperature3d'?[...document.querySelectorAll('.tempLevel:checked')].map(x=>x.value):[],mode:$('windMode').value};}
 const key=c=>JSON.stringify(c);
+const selectionKey=c=>key({...c,t:0});
+let preloadTask=null,preloadReady=null;
+function syncPreload(){const b=$('preloadForecast');const active=!!preloadTask,c=snapshot(0),hasData=c.base!=='none'||(c.air==='wind'?c.levels.length>0:c.air==='temperature3d'?c.tempLevels.length>0:c.air!=='none');
+ b.disabled=!preloadAvailable()||(!active&&(busy||!shown||!hasData));b.textContent=active?'✕ Cancelar':preloadReady===selectionKey(c)?'✓ Precargado':'↓ Precargar';b.setAttribute('aria-label',active?'Cancelar precarga':'Precargar todo el pronóstico de las capas seleccionadas');b.title=preloadAvailable()?'Descarga los plazos de las capas activas; usa espacio local del navegador':'Caché persistente no disponible';$('play').disabled=active;}
+function invalidatePreload(c){const k=selectionKey(c);if(preloadTask&&preloadTask.key!==k){preloadTask.controller.abort();$('preloadText').textContent='Cancelando precarga anterior…';}if(preloadReady&&preloadReady!==k){preloadReady=null;if(!preloadTask)$('preloadText').textContent='';}syncPreload();}
+$('preloadForecast').onclick=async()=>{
+ if(preloadTask){preloadTask.controller.abort();$('preloadText').textContent='Cancelando…';return;}
+ if(busy||!shown)return;stop();const c=snapshot(0),k=selectionKey(c),controller=new AbortController();const task={key:k,controller};preloadTask=task;preloadReady=null;syncPreload();$('preloadProgress').hidden=false;$('preloadProgress').removeAttribute('value');$('preloadText').textContent='Comprobando archivos…';
+ try{const plan=await forecastPlan(c,get,controller.signal);const result=await preloadForecast(plan,{signal:controller.signal,concurrency:matchMedia('(max-width:700px)').matches?2:3,onProgress:p=>{if(controller.signal.aborted)return;const bar=$('preloadProgress');bar.max=p.fileTotal;bar.value=p.files;$('preloadText').textContent=`${p.done}/${p.total} plazos · ${p.files}/${p.fileTotal} archivos · ${(p.bytes/1048576).toFixed(1)} MiB`;}});
+ if(selectionKey(snapshot(0))!==k||controller.signal.aborted)throw new DOMException('Precarga cancelada','AbortError');preloadReady=k;$('preloadText').textContent=`✓ ${result.total}/${result.total} plazos en caché · ${(result.networkBytes/1048576).toFixed(1)} MiB nuevos`;
+ }catch(e){$('preloadText').textContent=e.name==='AbortError'?'Precarga cancelada · se conservan los archivos guardados':'Precarga incompleta: '+e.message;}
+ finally{if(preloadTask===task){preloadTask=null;$('preloadProgress').hidden=true;syncPreload();warm();}}
+};
+
 function baseModule(c){return c.base==='temperature'?temperature:c.base==='mslp'?pressure:extraBase[c.base];}
 function airModule(c){return c.air==='rh'?humidity:extraAir[c.air];}
 function prepare(c){
@@ -70,14 +85,14 @@ function prepare(c){
  job.promise.catch(()=>{});return job;
 }
 let loadingJob=null,loadingSince=0;
-function paintLoad(){const j=loadingJob,active=busy;$('player').setAttribute('aria-busy',String(active));$('loadProgress').hidden=!active;$('mapLoading').hidden=!active||performance.now()-loadingSince<180;
+function paintLoad(){const j=loadingJob,active=busy;$('player').setAttribute('aria-busy',String(active));syncPreload();$('loadProgress').hidden=!active;$('mapLoading').hidden=!active||performance.now()-loadingSince<180;
  if(!active)return;const count=j?.total||0,done=j?.done||0;
  for(const id of ['loadProgress','mapProgress']){const p=$(id);p.max=Math.max(1,count);if(count)p.value=done;else p.removeAttribute('value');}
  const text=count?`Cargando capas ${done}/${count}…`:'Preparando campos…';$('status').textContent=text;$('mapLoadingText').textContent=text;$('mapLoadingDetail').textContent=shown?'Se mantiene el último plazo disponible':'Preparando la escena inicial';
 }
-function warm(){if(!shown||busy||document.hidden||(!shown.base||shown.base==='none')&&shown.air==='none')return;const max=Number($('time').max);const c=snapshot(shown.t>=max?0:shown.t+1);if(key({...c,t:shown.t})!==key(shown))return;if(prepared?.key===key(c))return;prepared=prepare(c);}
+function warm(){if(preloadTask||!shown||busy||document.hidden||(!shown.base||shown.base==='none')&&shown.air==='none')return;const max=Number($('time').max);const c=snapshot(shown.t>=max?0:shown.t+1);if(key({...c,t:shown.t})!==key(shown))return;if(prepared?.key===key(c))return;prepared=prepare(c);}
 async function update(){
- clearTimeout(seekTimer);const started=performance.now(),token=++generation,c=snapshot(Number($('time').value));busy=true;loadingSince=started;$('error').textContent='';
+ clearTimeout(seekTimer);const started=performance.now(),token=++generation,c=snapshot(Number($('time').value));busy=true;loadingSince=started;invalidatePreload(c);$('error').textContent='';
  const job=prepared?.key===key(c)&&!prepared.error?prepared:prepare(c);prepared=null;loadingJob=job;$('bufferStatus').textContent='';paintLoad();let applying=false;
  try{const {bp,rh,wp,metas}=await job.promise;if(token!==generation)return;
   applying=true;if(previousBase!==c.base){temperature.hide();pressure.show(null);for(const v of Object.values(extraBase))v.show(null);}
@@ -96,7 +111,7 @@ $('model').onchange=()=>{stop();update();};$('windMode').onchange=()=>{stop();up
 for(const id of ['length','speed','rhDensity','isoWidth','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
 function stepTime(delta){stop();const el=$('time');el.value=Math.max(0,Math.min(Number(el.max),Number(el.value)+delta));update();}
 $('prevTime').onclick=()=>stepTime(-1);$('nextTime').onclick=()=>stepTime(1);
-$('timeMode').onchange=()=>{clock=0;};$('play').onclick=()=>{playing=!playing;if(playing){if(!busy&&(!shown||key(snapshot(Number($('time').value)))!==key(shown)))update();else warm();}syncPlay();};document.addEventListener('visibilitychange',()=>{if(!document.hidden)warm();});
+$('timeMode').onchange=()=>{clock=0;};$('play').onclick=()=>{if(preloadTask)return;playing=!playing;if(playing){if(!busy&&(!shown||key(snapshot(Number($('time').value)))!==key(shown)))update();else warm();}syncPlay();};document.addEventListener('visibilitychange',()=>{if(!document.hidden)warm();});
 for(const id of ['baseOpacity'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};
 $('tempSmooth').oninput=()=>{$('tempSmoothValue').value=$('tempSmooth').value;};
 function resize(){const v=$('view');renderer.setSize(v.clientWidth,v.clientHeight,false);viewport.set(v.clientWidth,v.clientHeight);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe($('view'));resize();
