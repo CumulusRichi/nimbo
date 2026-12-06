@@ -5,19 +5,19 @@ import {initTerrain} from './terrain.js?v=5';
 import {landMask} from './landmask.js?v=100';
 import {get} from './data.js?v=120';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=124';
-import {createTemperature} from './temperature.js?v=117';
-import {createMSLP} from './mslp.js?v=117';
-import {createRH} from './rh.js?v=117';
-import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=117';
-import {createPWAT,gradient as pwGradient} from './pwat.js?v=117';
-import {createTemperature3D} from './temperature3d.js?v=123';
-import {createTemperatureAdvection} from './temperature_advection.js?v=123';
-import {createOmega} from './omega.js?v=123';
-import {createCloudCover} from './cloud_cover.js?v=123';
-import {createVorticity} from './vorticity.js?v=124';
-import {createFreezingLevel} from './freezing_level.js?v=115';
+import {createTemperature} from './temperature.js?v=125';
+import {createMSLP} from './mslp.js?v=125';
+import {createRH} from './rh.js?v=125';
+import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=125';
+import {createPWAT,gradient as pwGradient} from './pwat.js?v=125';
+import {createTemperature3D} from './temperature3d.js?v=125';
+import {createTemperatureAdvection} from './temperature_advection.js?v=125';
+import {createOmega} from './omega.js?v=125';
+import {createCloudCover} from './cloud_cover.js?v=125';
+import {createVorticity} from './vorticity.js?v=125';
+import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=115';
-import {createWind,LEVELS} from './wind.js?v=117';
+import {createWind,LEVELS} from './wind.js?v=125';
 async function start(){
 const $=id=>document.getElementById(id);
 $('togglePanel').onclick=()=>{const hidden=$('panel').classList.toggle('collapsed');$('togglePanel').setAttribute('aria-expanded',String(!hidden));};
@@ -56,6 +56,7 @@ function setLegend(kind,title,ticks,note=''){const layer2D=kind==='layer2D',laye
 // Keep the currently committed scene visible while the next pair is prepared.
 let previous2D=null,previous25D=null,previous3D=null,shown=null,prepared=null,shownInit=null;
 let generation=0,busy=false,playing=false,frameIndex=0,clock=0,times=[],last=performance.now(),acc=0,frames=0,fpsTime=last;
+let playLast=performance.now();
 const FRAME_MS=1600;let lastDiag=0,lastLabels=0,lastReadout=0,seekTimer;
 function parseInit(value){
  if(typeof value!=='string'||!value.trim())return null;
@@ -73,7 +74,7 @@ function paintStamp(blend){
  $('forecastValid').textContent=has?'Válido: '+fmtUTC(shownInit+minutes*60000):'Válido: —';
 }
 function syncPlay(){const b=$('play');b.innerHTML=playing?'Ⅱ <span>Pausar</span>':'▶ <span>Reproducir</span>';b.setAttribute('aria-pressed',String(playing));b.setAttribute('aria-label',playing?'Pausar pronóstico':'Reproducir pronóstico');}
-function stop(){playing=false;syncPlay();}
+function stop(){playing=false;playLast=performance.now();syncPlay();}
 function timeTicks(){const el=$('timeTicks');if(!times.length){el.replaceChildren();return;}const indexes=[0,Math.round((times.length-1)/4),Math.round((times.length-1)/2),Math.round(3*(times.length-1)/4),times.length-1];el.replaceChildren(...indexes.map(i=>{const s=document.createElement('span');s.textContent='+'+times[i]+' h';return s;}));}
 function snapshot(t){return {t,model:$('model').value,layer2D,layer25D,layer3D,levels:layer3D==='wind'?[...document.querySelectorAll('.level:checked')].map(x=>x.value):[],mode:$('windMode').value};}
 const key=c=>JSON.stringify(c);
@@ -110,10 +111,28 @@ function paintLoad(){const j=loadingJob,active=busy;$('player').setAttribute('ar
  for(const id of ['loadProgress','mapProgress']){const p=$(id);p.max=Math.max(1,count);if(count)p.value=done;else p.removeAttribute('value');}
  const text=count?`Cargando capas ${done}/${count}…`:'Preparando campos…';$('status').textContent=text;$('mapLoadingText').textContent=text;$('mapLoadingDetail').textContent=shown?'Se mantiene el último plazo disponible':'Preparando la escena inicial';
 }
-function warm(){if(preloadTask||!shown||busy||document.hidden||shown.layer2D==='none'&&shown.layer25D==='none'&&shown.layer3D==='none')return;const max=Number($('time').max);const c=snapshot(shown.t>=max?0:shown.t+1);if(key({...c,t:shown.t})!==key(shown))return;if(prepared?.key===key(c))return;prepared=prepare(c);}
+// One look-ahead only. Compressed preloading is unchanged; this queue stages GPU textures.
+function clearWarm(){for(const mod of [temperature,pressure,humidity,...Object.values(extra2D),...Object.values(extra25D),...Object.values(extra3D),wind])mod.clearWarm?.();}
+function warm(){
+ if(preloadTask||!shown||busy||document.hidden||shown.layer2D==='none'&&shown.layer25D==='none'&&shown.layer3D==='none')return;
+ const max=Number($('time').max),c=snapshot(shown.t>=max?0:shown.t+1);
+ if(key({...c,t:shown.t})!==key(shown))return;if(prepared?.key===key(c))return;
+ clearWarm();const job=prepared=prepare(c);job.gpuReady=false;job.tasks=null;
+ job.promise.then(({bp,sp,rh,wp})=>{
+  if(prepared!==job)return;const tasks=[];
+  for(const [mod,p] of [[module2D(c),bp],[extra25D[c.layer25D],sp],[module3D(c),rh]])if(mod?.warm&&p)tasks.push(()=>mod.warm(p,renderer));
+  if(wp)tasks.push(...wind.warmTasks(wp));job.tasks=tasks;job.gpuReady=!tasks.length;
+ }).catch(e=>{if(prepared===job&&!job.error){console.warn('Preparación GPU no disponible',e);clearWarm();job.tasks=[];job.gpuReady=true;}});
+}
+function advanceWarm(){
+ const job=prepared;if(!job||busy||preloadTask||document.hidden||!job.ready||job.gpuReady||!job.tasks)return;
+ try{const task=job.tasks.shift();if(task)task();job.gpuReady=!job.tasks.length;}
+ catch(e){console.warn('Preparación GPU: se usará la carga normal',e);clearWarm();job.tasks=[];job.gpuReady=true;}
+}
+
 async function update(){
  clearTimeout(seekTimer);const started=performance.now(),token=++generation,c=snapshot(Number($('time').value));busy=true;loadingSince=started;invalidatePreload(c);$('error').textContent='';
- const job=prepared?.key===key(c)&&!prepared.error?prepared:prepare(c);prepared=null;loadingJob=job;$('bufferStatus').textContent='';paintLoad();let applying=false;
+ const reuse=prepared?.key===key(c)&&!prepared.error;if(!reuse)clearWarm();const job=reuse?prepared:prepare(c);prepared=null;loadingJob=job;$('bufferStatus').textContent='';paintLoad();let applying=false;
  try{const {bp,sp,rh,wp,metas}=await job.promise;if(token!==generation)return;
   applying=true;if(previous2D!==c.layer2D){temperature.hide();pressure.show(null);for(const v of Object.values(extra2D))v.show(null);}
   if(previous25D!==c.layer25D){for(const v of Object.values(extra25D))v.show(null);}
@@ -122,7 +141,7 @@ async function update(){
   extra25D[c.layer25D]?.show(sp);module3D(c)?.show(rh);if(wp)wind.show(wp,!shown||c.model!==shown.model||c.t!==frameIndex&&c.t!==frameIndex+1);else wind.clear();
   previous2D=c.layer2D;previous25D=c.layer25D;previous3D=c.layer3D;shown=c;shownInit=parseInit(metas[0]?.forecast_date);frameIndex=c.t;const oldTimes=times;times=metas[0]?.times??times;
   if(times.length){$('time').max=times.length-1;if(oldTimes!==times&&oldTimes.join()!==times.join())timeTicks();}
-  clock=0;paintStamp(0);const applyMs=performance.now()-applyStart;$('status').textContent=`${c.model.toUpperCase()} · ${Math.round(performance.now()-started)} ms · escena ${Math.round(applyMs)} ms`;
+  clock=0;playLast=performance.now();lastLabels=-Infinity;paintStamp(0);const applyMs=performance.now()-applyStart;$('status').textContent=`${c.model.toUpperCase()} · ${Math.round(performance.now()-started)} ms · escena ${Math.round(applyMs)} ms`;
  }catch(e){if(token===generation){if(applying){temperature.hide();pressure.show(null);humidity.show(null);for(const v of [...Object.values(extra2D),...Object.values(extra25D),...Object.values(extra3D)])v.show(null);wind.clear();shown=null;shownInit=null;previous2D=previous25D=previous3D=null;paintStamp(0);}$('error').textContent=e.message+(shown?' · Se mantiene el último campo disponible':'');$('status').textContent='Campos no disponibles';stop();}}
  finally{if(token===generation){busy=false;loadingJob=null;paintLoad();if(shown&&key(shown)===key(c))warm();}}
 }
@@ -150,19 +169,29 @@ $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await docume
 document.addEventListener('fullscreenchange',syncFullscreen);syncFullscreen();
 function stepTime(delta){stop();const el=$('time');el.value=Math.max(0,Math.min(Number(el.max),Number(el.value)+delta));update();}
 $('prevTime').onclick=()=>stepTime(-1);$('nextTime').onclick=()=>stepTime(1);
-$('timeMode').onchange=()=>{clock=0;};$('play').onclick=()=>{if(preloadTask)return;playing=!playing;if(playing){if(!busy&&(!shown||key(snapshot(Number($('time').value)))!==key(shown)))update();else warm();}syncPlay();};document.addEventListener('visibilitychange',()=>{if(!document.hidden)warm();});
+$('timeMode').onchange=()=>{clock=0;playLast=performance.now();};$('play').onclick=()=>{if(preloadTask)return;playing=!playing;playLast=performance.now();if(playing){if(!busy&&(!shown||key(snapshot(Number($('time').value)))!==key(shown)))update();else warm();}syncPlay();};document.addEventListener('visibilitychange',()=>{last=playLast=performance.now();acc=0;if(!document.hidden)warm();});
 for(const id of ['baseOpacity'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};
 $('tempSmooth').oninput=()=>{$('tempSmoothValue').value=$('tempSmooth').value;};
 function resize(){const v=$('view');renderer.setSize(v.clientWidth,v.clientHeight,false);viewport.set(v.clientWidth,v.clientHeight);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe($('view'));resize();
 renderer.setAnimationLoop(now=>{
- const elapsed=Math.max(0,Math.min(.12,(now-last)/1000));last=now;
- if(playing&&!busy&&shown&&(shown.layer2D!=='none'||shown.layer25D!=='none'||shown.layer3D!=='none')){clock=Math.min(FRAME_MS,clock+elapsed*1000);if(clock>=FRAME_MS){const max=Number($('time').max);$('time').value=frameIndex>=max?0:frameIndex+1;update();}}
+ const current=performance.now(),elapsed=Math.max(0,Math.min(.12,(current-last)/1000)),playElapsed=Math.max(0,current-playLast);last=playLast=current;
+ if(playing&&!busy&&!document.hidden&&shown&&(shown.layer2D!=='none'||shown.layer25D!=='none'||shown.layer3D!=='none')){
+  clock=Math.min(FRAME_MS,clock+playElapsed);
+  if(clock>=FRAME_MS){const max=Number($('time').max),next=frameIndex>=max?0:frameIndex+1;
+   if(!prepared)warm();
+   // Do not advance the timeline until the prepared next scene can be committed.
+   if(prepared?.key===key(snapshot(next))&&(prepared.gpuReady||prepared.error)){$('time').value=next;update();}
+  }
+ }
+
  const blend=$('timeMode').value==='native'||frameIndex>=Number($('time').max)?0:Math.min(1,clock/FRAME_MS);
- if(now-lastReadout>=100){lastReadout=now;paintStamp(blend);if(busy)paintLoad();if(times.length&&times[frameIndex]!==undefined){const h=times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend,minutes=Math.round(h*60);$('hour').textContent=`+${String(Math.floor(minutes/60)).padStart(3,'0')}:${String(minutes%60).padStart(2,'0')} h`;$('validTime').textContent=busy?'Cargando plazo':blend>0&&blend<1?'Interpolado':'Original';}if(!busy&&shown){$('bufferStatus').textContent=prepared?.ready?'Siguiente listo':prepared&&!prepared.error?'Precargando…':'';}}
+ if(now-lastReadout>=100){lastReadout=now;paintStamp(blend);if(busy)paintLoad();if(times.length&&times[frameIndex]!==undefined){const h=times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend,minutes=Math.round(h*60);$('hour').textContent=`+${String(Math.floor(minutes/60)).padStart(3,'0')}:${String(minutes%60).padStart(2,'0')} h`;$('validTime').textContent=busy?'Cargando plazo':blend>0&&blend<1?'Interpolado':'Original';}if(!busy&&shown){$('bufferStatus').textContent=prepared?.gpuReady?'Siguiente listo':prepared&&!prepared.error?(prepared.ready?'Preparando GPU…':'Precargando…'):'';}}
  const draw2D=shown?.layer2D,draw3D=shown?.layer3D;
- acc=Math.min(acc+elapsed,STEP*2);while(acc>=STEP){if(draw3D==='wind')wind.step(blend);acc-=STEP;}
+ // Preserve the 30 Hz simulation under normal load. At low FPS, two bounded
+ // larger integrations recover elapsed visual time rather than slowing the wind.
+ if(draw3D==='wind'){acc=Math.min(acc+elapsed,.12);const steps=Math.min(2,Math.floor((acc+1e-9)/STEP));if(steps){const dt=steps===2&&acc>STEP*2.5?acc/steps:STEP;for(let i=0;i<steps;i++)wind.step(blend,dt);acc=Math.max(0,acc-steps*dt);}}else acc=0;
  if(draw3D==='wind')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);if(draw3D==='rh')humidity.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);extra3D[draw3D]?.draw(blend);
- controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind')wind.updateView(now);renderer.render(scene,camera);
+ controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind')wind.updateView(now);renderer.render(scene,camera);advanceWarm();
  if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());const details=wind.diagnostics();if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;fpsTime=now;frames=0;}
 });update();

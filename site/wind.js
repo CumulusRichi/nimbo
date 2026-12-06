@@ -1,4 +1,4 @@
-import {replacePair} from "./texture_pair.js?v=117";
+import {createPairStager} from './texture_pair.js?v=125';
 import * as THREE from 'three';
 export const LEVELS=['10m','1000','925','850','700','600','500','400','250','100'];
 const PRESSURES=[1000,925,850,700,600,500,400,300,250,200,150,100,50];
@@ -21,7 +21,7 @@ function atlasIndex(l,i){return 4*((Math.floor(l/4)*201+Math.floor(i/277))*1108+
 if(renderer.capabilities.maxTextureSize<1108)throw Error("GPU: textura máxima inferior a 1108");
 function unpackVolume(buf,m){const n=277*201, nl=PRESSURES.length;if(buf.byteLength!==nl*4*n*2)throw Error('Longitud de volumen incorrecta');const d=new DataView(buf),out=new Float32Array(1108*804*4);for(let l=0;l<nl;l++)for(let i=0;i<n;i++){let valid=true;for(let c=0;c<4;c++){const q=d.getInt16(((l*4+c)*n+i)*2,true);if(q===m.missing_value)valid=false;out[atlasIndex(l,i)+c]=q*m.scales[c];}if(!valid)out[atlasIndex(l,i)+3]=-1e20;}return texture(out,1108,804);}
 async function loadVolume(model,t){const m=await windMeta(model);if(t<0||t>=m.frames.length)throw Error('Plazo inválido');async function assemble(k){const key=model+":"+m.forecast_date+":"+k;if(assembled.has(key)){const p=assembled.get(key);assembled.delete(key);assembled.set(key,p);return p;}const p=Promise.all(PRESSURES.map(l=>frame(model,String(l),m,k))).then(parts=>{const out=new Uint8Array(13*4*201*277*2);let offset=0;for(const part of parts){out.set(new Uint8Array(part),offset);offset+=part.byteLength;}return out.buffer;});assembled.set(key,p);p.catch(()=>{if(assembled.get(key)===p)assembled.delete(key);});while(assembled.size>3)assembled.delete(assembled.keys().next().value);return p;}const next=Math.min(t+1,m.frames.length-1);const [a,b]=await Promise.all([assemble(t),assemble(next)]);return {m,a,b,key:model+':'+m.forecast_date+':'+t};}
-const volumeTextures=new Map();
+const volumeTextures=new Map();let stagedVolume=null;
 function acquireVolumeTexture(buf,m){let v=volumeTextures.get(buf);if(!v){v={texture:unpackVolume(buf,m),refs:0};volumeTextures.set(buf,v);}v.refs++;return v.texture;}
 function releaseVolumeTexture(buf){const v=volumeTextures.get(buf);if(v&&--v.refs===0){v.texture.dispose();volumeTextures.delete(buf);}}
 function acquireVolume(pack){let v=volumes.get(pack.key);if(!v){const a=acquireVolumeTexture(pack.a,pack.m),b=pack.a===pack.b?a:acquireVolumeTexture(pack.b,pack.m);v={a,b,ka:pack.a,kb:pack.b,refs:0,key:pack.key};volumes.set(pack.key,v);}v.refs++;return v;}
@@ -43,7 +43,7 @@ vec4 volumeOne(sampler2D tex,vec3 llp){
  if(llp.z>1000.||llp.z<50.)return vec4(0.,0.,0.,BAD);
  for(int k=0;k<13;k++){float hi=pressureAt(k);if(abs(llp.z-hi)<.0001)return volumePlane(tex,llp.xy,k);if(k<12){float lo=pressureAt(k+1);if(llp.z<hi&&llp.z>lo){vec4 a=volumePlane(tex,llp.xy,k),b=volumePlane(tex,llp.xy,k+1);if(min(a.w,b.w)<-1e19)return vec4(0.,0.,0.,BAD);return mix(a,b,(hi-llp.z)/(hi-lo));}}}return vec4(0.,0.,0.,BAD);
 }
-vec4 volumeField(vec3 llp){vec4 a=volumeOne(volumeA,llp);if(blendTime<=0.)return a;vec4 b=volumeOne(volumeB,llp);if(blendTime>=1.)return b;if(min(a.w,b.w)<-1e19)return vec4(0.,0.,0.,BAD);return mix(a,b,blendTime);}
+vec4 volumeField(vec3 llp){if(blendTime>=1.)return volumeOne(volumeB,llp);vec4 a=volumeOne(volumeA,llp);if(blendTime<=0.)return a;vec4 b=volumeOne(volumeB,llp);if(min(a.w,b.w)<-1e19)return vec4(0.,0.,0.,BAD);return mix(a,b,blendTime);}
 `;
 // Manual bilinear interpolation with a conservative four-corner validity mask.
 const fieldGLSL=`
@@ -57,7 +57,7 @@ vec4 fieldOne(sampler2D tex,vec2 ll){
  if(min(min(a.a,b.a),min(c.a,e.a))<.5)return vec4(0.);
  return vec4(mix(mix(a.xyz,b.xyz,f.x),mix(c.xyz,e.xyz,f.x),f.y),1.);
 }
-vec4 field(vec2 ll){vec4 a=fieldOne(windA,ll);if(blendTime<=0.)return a;vec4 b=fieldOne(windB,ll);if(blendTime>=1.)return b;if(min(a.a,b.a)<.5)return vec4(0.);return mix(a,b,blendTime);}
+vec4 field(vec2 ll){if(blendTime>=1.)return fieldOne(windB,ll);vec4 a=fieldOne(windA,ll);if(blendTime<=0.)return a;vec4 b=fieldOne(windB,ll);if(min(a.a,b.a)<.5)return vec4(0.);return mix(a,b,blendTime);}
 `;
 const simVert=`void main(){gl_Position=vec4(position.xy,0.,1.);}`;
 const simFrag=`
@@ -95,6 +95,7 @@ uniform highp sampler2D state,windA,windB;uniform vec2 stateSize,gridSize,viewpo
 uniform float windMin;
 ${volumeGLSL}
 varying float vAlpha,vSide;varying vec3 vColor;
+vec2 windRibbon(sampler2D tex,vec2 uv,vec2 d,vec2 f){return mix(mix(texture2D(tex,uv).xy,texture2D(tex,uv+vec2(d.x,0.)).xy,f.x),mix(texture2D(tex,uv+vec2(0.,d.y)).xy,texture2D(tex,uv+d).xy,f.x),f.y);}
 vec4 hist(float j){return texture2D(state,(particle+vec2(.5,j*rows+.5))/stateSize);}
 vec4 projectPoint(vec4 p){float elevation=useVolume>.5?volumeField(p.xyz).z:p.z;float h=isSurface>.5?.07:max(.07,elevation/111000.*heightScale);return projectionMatrix*modelViewMatrix*vec4(p.x+75.,h,-20.-p.y,1.);}
 vec3 palette(float s){vec3 a=vec3(.404,.910,.980),b=vec3(.400,.902,.659),c=vec3(.973,.882,.416),d=vec3(.984,.463,.333);float v=clamp(s/20.,0.,3.);return v<1.?mix(a,b,v):v<2.?mix(b,c,v-1.):mix(c,d,v-2.);}
@@ -108,9 +109,11 @@ void main(){
  vec3 samplePoint=mix(first.xyz,second.xyz,.5);
  vec2 q=clamp((samplePoint.xy-vec2(-144.,-70.))*2.,vec2(0.),gridSize-1.001);
  vec2 uv=(floor(q)+.5)/gridSize,d=1./gridSize,f=fract(q);
- vec2 wa=mix(mix(texture2D(windA,uv).xy,texture2D(windA,uv+vec2(d.x,0.)).xy,f.x),mix(texture2D(windA,uv+vec2(0.,d.y)).xy,texture2D(windA,uv+d).xy,f.x),f.y);
- vec2 wb=mix(mix(texture2D(windB,uv).xy,texture2D(windB,uv+vec2(d.x,0.)).xy,f.x),mix(texture2D(windB,uv+vec2(0.,d.y)).xy,texture2D(windB,uv+d).xy,f.x),f.y);
- vec2 headWind=useVolume>.5?volumeField(samplePoint).xy:mix(wa,wb,blendTime);
+ vec2 headWind;
+ if(useVolume>.5){headWind=volumeField(samplePoint).xy;}
+ else if(blendTime>=1.){headWind=windRibbon(windB,uv,d,f);}
+ else {headWind=windRibbon(windA,uv,d,f);if(blendTime>0.)headWind=mix(headWind,windRibbon(windB,uv,d,f),blendTime);}
+
  float speed=length(headWind);float fade=windMin<=0.?1.:smoothstep(windMin,windMin+2.,speed);
  if(!valid){vAlpha=0.;vSide=side;vColor=vec3(0.);gl_Position=vec4(2.,2.,2.,1.);return;}
  vec4 p=hist(j),a=hist(max(0.,j-1.)),b=hist(min(trailLength-1.,j+1.));
@@ -130,26 +133,45 @@ function updateView(now){if(now-lastView<250)return;lastView=now;camera.updateMa
 
 function target(w,h){return new THREE.WebGLRenderTarget(w,h,{type:THREE.FloatType,format:THREE.RGBAFormat,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});}
 class Layer{
- constructor(level,model,pack,n,volume){this.volumeMode=!!volume;this.level=level;this.model=model;this.n=n;this.rows=Math.ceil(n/COLS);this.r=target(COLS,this.rows*HISTORY);this.w=target(COLS,this.rows*HISTORY);this.initial=true;
+ constructor(level,model,pack,n,volume){this.volumeMode=!!volume;this.level=level;this.model=model;this.n=n;this.rows=Math.ceil(n/COLS);this.r=target(COLS,this.rows*HISTORY);this.w=target(COLS,this.rows*HISTORY);this.initial=true;this.stager=createPairStager();this.stagedSeed=null;
  const common={windA:{value:null},windB:{value:null},gridSize:{value:new THREE.Vector2(277,201)},blendTime:{value:0},volumeA:{value:null},volumeB:{value:null},useVolume:{value:volume?1:0},seedPressure:{value:Number(level)||0}};this.common=common;
  this.sim=new THREE.ShaderMaterial({precision:"highp",vertexShader:simVert,fragmentShader:simFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},tick:{value:0},stepSize:{value:0},initial:{value:1},seeds:{value:null},seedCount:{value:0},seedWidth:{value:128},viewBounds:{value:viewBounds}},depthTest:false,depthWrite:false,blending:THREE.NoBlending});
  this.mat=new THREE.ShaderMaterial({precision:"highp",vertexShader:ribbonVert,fragmentShader:ribbonFrag,uniforms:{...common,state:{value:this.r.texture},stateSize:{value:new THREE.Vector2(COLS,this.rows*HISTORY)},rows:{value:this.rows},viewport:{value:viewport},trailLength:{value:40},thickness:{value:3},heightScale:{value:30},isSurface:{value:level==='10m'?1:0},brightness:{value:.8},windMin:{value:0}},transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.NormalBlending});
  const pos=[],indices=[];for(let j=0;j<HISTORY-1;j++){const k=4*j;pos.push(j,-1,0,j,1,0,j,-1,1,j,1,1);indices.push(k,k+1,k+2,k+1,k+3,k+2);}const ids=new Float32Array(n*2);for(let i=0;i<n;i++){ids[2*i]=i%COLS;ids[2*i+1]=Math.floor(i/COLS);}this.g=new THREE.InstancedBufferGeometry();this.g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));this.g.setAttribute('particle',new THREE.InstancedBufferAttribute(ids,2));this.g.setIndex(indices);this.g.instanceCount=n;this.obj=new THREE.Mesh(this.g,this.mat);this.obj.frustumCulled=false;this.obj.visible=false;scene.add(this.obj);this.setPack(pack,volume);}
- setPack(pack,volume){const next=volume?acquireVolume(volume):null;releaseVolume(this.volume);this.volume=next;if(next){this.common.volumeA.value=next.a;this.common.volumeB.value=next.b;}const pair=replacePair(this.a?this:null,pack.a,pack.b,k=>unpack(k,pack.m));Object.assign(this,pair);const {a,b}=pair;this.common.windA.value=a;this.common.windB.value=b;if(!next){this.common.volumeA.value=a;this.common.volumeB.value=b;}this.common.blendTime.value=0;this.refreshSeeds();}
- refreshSeeds(){const seed=this.volume?volumeSeeds(this.volume,this.level):seedTexture(this.a,this.b);if(this.seed)this.seed.dispose();this.seed=seed.tex;this.sim.uniforms.seeds.value=seed.tex;this.sim.uniforms.seedCount.value=seed.count;this.sim.uniforms.seedWidth.value=seed.width;}
- disposeFields(){releaseVolume(this.volume);this.volume=null;if(this.seed)this.seed.dispose();this.seed=null;if(this.a)this.a.dispose();if(this.b&&this.b!==this.a)this.b.dispose();}
- step(blend){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=3000*STEP*Number($('speed').value)/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
+ stagePack(pack,volume){
+  const pair=this.stager.warm(this.a?this:null,pack.a,pack.b,k=>unpack(k,pack.m),renderer);
+  if(this.stagedSeed)this.stagedSeed.seed.tex.dispose();this.stagedSeed=null;
+  const seed=volume?volumeSeeds(volume,this.level):seedTexture(pair.a,pair.b);
+  try{renderer.initTexture(seed.tex);this.stagedSeed={ka:pack.a,kb:pack.b,key:volume?.key,bounds:viewBounds.clone(),seed};}catch(e){seed.tex.dispose();throw e;}
+ }
+ clearWarm(){this.stager.clear();if(this.stagedSeed)this.stagedSeed.seed.tex.dispose();this.stagedSeed=null;}
+ setPack(pack,volume){
+  if(this.ka===pack.a&&this.kb===pack.b&&this.volume?.key===volume?.key){this.clearWarm();return;}
+  const next=volume?acquireVolume(volume):null;releaseVolume(this.volume);this.volume=next;if(next){this.common.volumeA.value=next.a;this.common.volumeB.value=next.b;}
+  const pair=this.stager.replace(this.a?this:null,pack.a,pack.b,k=>unpack(k,pack.m));Object.assign(this,pair);const {a,b}=pair;this.common.windA.value=a;this.common.windB.value=b;if(!next){this.common.volumeA.value=a;this.common.volumeB.value=b;}this.common.blendTime.value=0;
+  const pending=this.stagedSeed;if(pending&&pending.ka===pack.a&&pending.kb===pack.b&&pending.key===next?.key&&pending.bounds.equals(viewBounds)){this.stagedSeed=null;this.useSeed(pending.seed);}else{this.clearWarm();this.refreshSeeds();}
+ }
+ useSeed(seed){if(this.seed)this.seed.dispose();this.seed=seed.tex;this.sim.uniforms.seeds.value=seed.tex;this.sim.uniforms.seedCount.value=seed.count;this.sim.uniforms.seedWidth.value=seed.width;}
+ refreshSeeds(){this.useSeed(this.volume?volumeSeeds(this.volume,this.level):seedTexture(this.a,this.b));}
+ disposeFields(){this.clearWarm();releaseVolume(this.volume);this.volume=null;if(this.seed)this.seed.dispose();this.seed=null;if(this.a)this.a.dispose();if(this.b&&this.b!==this.a)this.b.dispose();}
+ step(blend,dt=STEP){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=3000*dt*Number($('speed').value)/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
  draw(blend){this.common.blendTime.value=blend;const u=this.mat.uniforms;u.trailLength.value=Number($('length').value);u.thickness.value=3;u.heightScale.value=Number($('height').value);u.brightness.value=.8;u.windMin.value=Number($('windMin').value);this.g.setDrawRange(0,(u.trailLength.value-1)*6);}
  counts(){if(this.initial)return [0,0,this.n];const out=new Float32Array(COLS*this.rows*4);renderer.readRenderTargetPixels(this.r,0,0,COLS,this.rows,out);let live=0,trail=0;for(let i=0;i<this.n;i++){const age=out[i*4+3];if(Number.isFinite(age)&&age>=0){live++;if(age>=1)trail++;}}return [live,trail,this.n];}
  dispose(){scene.remove(this.obj);this.g.dispose();this.mat.dispose();this.sim.dispose();this.r.dispose();this.w.dispose();this.disposeFields();}
 }
 
 async function prepare(model,t,levels,mode){const n=Math.min(4000,Math.floor((mode==='3d'?4000:BUDGET)/Math.max(1,levels.length)));const [vol,packs]=await Promise.all([mode==='3d'&&levels.some(l=>l!=='10m')?loadVolume(model,t):null,Promise.all(levels.map(l=>load(model,l,t)))]);return {vol,packs,n,levels,model};}
-function show({vol,packs,n,levels,model},reset){const old=new Map(active.map(a=>[a.level,a])),next=[];for(let i=0;i<levels.length;i++){const l=levels[i],a=old.get(l),volume=l==='10m'?null:vol;if(a&&a.model===model&&a.n===n&&a.volumeMode===!!volume){a.setPack(packs[i],volume);if(reset)a.initial=true;next.push(a);old.delete(l);}else next.push(new Layer(l,model,packs[i],n,volume));}for(const a of old.values())a.dispose();active=next;}
-function clear(){for(const a of active)a.dispose();active=[];}
+function clearWarm(){for(const a of active)a.clearWarm();releaseVolume(stagedVolume);stagedVolume=null;}
+function warmTasks({vol,packs,n,levels,model}){
+ const tasks=[];if(vol)tasks.push(()=>{if(stagedVolume?.key!==vol.key){releaseVolume(stagedVolume);stagedVolume=null;stagedVolume=acquireVolume(vol);}renderer.initTexture(stagedVolume.a);if(stagedVolume.b!==stagedVolume.a)renderer.initTexture(stagedVolume.b);});
+ for(let i=0;i<levels.length;i++){const l=levels[i],a=active.find(x=>x.level===l),useVol=l!=='10m'&&!!vol;if(a&&a.model===model&&a.n===n&&a.volumeMode===useVol)tasks.push(()=>a.stagePack(packs[i],useVol?stagedVolume:null));}
+ return tasks;
+}
+function show({vol,packs,n,levels,model},reset){const old=new Map(active.map(a=>[a.level,a])),next=[];for(let i=0;i<levels.length;i++){const l=levels[i],a=old.get(l),volume=l==='10m'?null:vol;if(a&&a.model===model&&a.n===n&&a.volumeMode===!!volume){a.setPack(packs[i],volume);if(reset)a.initial=true;next.push(a);old.delete(l);}else next.push(new Layer(l,model,packs[i],n,volume));}for(const a of old.values())a.dispose();active=next;releaseVolume(stagedVolume);stagedVolume=null;}
+function clear(){clearWarm();for(const a of active)a.dispose();active=[];}
 function prefetch(model,t,levels,mode){return windMeta(model).then(m=>Promise.all((mode==='3d'?PRESSURES.map(String).concat(levels.includes('10m')?['10m']:[]):levels).map(l=>frame(model,l,m,t))));}
-function step(blend){tick++;for(const a of active)a.step(blend);}
+function step(blend,dt=STEP){tick++;for(const a of active)a.step(blend,dt);}
 function draw(blend){for(const a of active)a.draw(blend);}
 function diagnostics(){return active.map(a=>`${a.level}: ${a.n} partículas asignadas (sin lectura GPU)`);}
-return {prepare,show,clear,prefetch,step,draw,updateView,diagnostics};
+return {prepare,show,clear,prefetch,step,draw,updateView,diagnostics,warmTasks,clearWarm};
 }

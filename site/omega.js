@@ -1,4 +1,4 @@
-import {createAtmosphericVolume} from './atmospheric_volume.js?v=123';
+import {createAtmosphericVolume} from './atmospheric_volume.js?v=125';
 const N=201*277,LEVELS=[1000,925,850,700,600,500,400,300,250,200,150,100,50];
 export function decodeWindHeightOmega(buf){if(buf.byteLength!==N*8)throw Error('Longitud viento incompatible');const d=new DataView(buf),out=new Int16Array(2*N);for(let row=2*201;row<4*201;row++){let q=0;for(let x=0;x<277;x++){q=(q+d.getUint16((row*277+x)*2,true))&65535;out[(row-402)*277+x]=q;}}return out;}
 export function interpolateOmega(parts){const out=new Int16Array(45*N);out.fill(-32768);for(let l=1;l<parts.length;l++){const a=parts[l-1],b=parts[l];for(let i=0;i<N;i++){const h0=a[i],h1=b[i],w0=a[N+i],w1=b[N+i];if(h0===-32768||h1===-32768||w0===-32768||w1===-32768||h1<=h0)continue;for(let z=Math.max(0,Math.ceil(h0/500));z<=Math.min(44,Math.floor(h1/500));z++)out[z*N+i]=Math.round(w0+(w1-w0)*(z*500-h0)/(h1-h0));}}return out;}

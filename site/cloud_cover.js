@@ -1,5 +1,5 @@
 import {scalarLoader} from './data.js?v=120';
-import {replacePair} from './texture_pair.js?v=117';
+import {createPairStager} from './texture_pair.js?v=125';
 
 // Total column cloud cover. The displaced surface is a graphical glyph, NOT
 // a cloud base, top, thickness, or a reconstruction of vertical cloud fraction.
@@ -77,13 +77,14 @@ export function createCloudCover(T,get,scene,floor){
   transparent:true,depthWrite:false,side:T.DoubleSide,
   polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
  });
+ const stager=createPairStager();
  function show(p){
   if(!p){
-   if(mesh)group.remove(mesh);mesh=source=null;
+   stager.clear();if(mesh)group.remove(mesh);mesh=source=null;
    if(pair){pair.a.dispose();if(pair.b!==pair.a)pair.b.dispose();pair=null;}
    mat.uniforms.a.value=mat.uniforms.b.value=null;return;
   }
-  pair=replacePair(pair,p.a,p.b,tex);mat.uniforms.a.value=pair.a;mat.uniforms.b.value=pair.b;
+  pair=stager.replace(pair,p.a,p.b,tex);mat.uniforms.a.value=pair.a;mat.uniforms.b.value=pair.b;
  }
  function draw(blend){
   if(!pair)return;
@@ -98,5 +99,5 @@ export function createCloudCover(T,get,scene,floor){
   const u=mat.uniforms;u.blend.value=blend;u.minimum.value=Number($('cloudMin').value)/100;u.opacity.value=Number($('cloudOpacity').value)/100;
   u.lift.value=lift/100;u.ceiling.value=terrain===floor?referenceMax*Number($('height').value)/111000:maxHeight;u.relief.value=lift>0&&u.ceiling.value>0?1:0;
  }
- return {load,show,draw};
+ return {load,show,draw,warm:(p,r)=>stager.warm(pair,p.a,p.b,tex,r),clearWarm:stager.clear};
 }
