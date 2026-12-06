@@ -1,11 +1,10 @@
-import {createWindTubes} from './wind_tubes.js?v=126';
 import {createPairStager} from './texture_pair.js?v=125';
 import * as THREE from 'three';
 export const LEVELS=['10m','1000','925','850','700','600','500','400','250','100'];
 const PRESSURES=[1000,925,850,700,600,500,400,300,250,200,150,100,50];
 const HISTORY=48,COLS=128,STEP=1/30,BUDGET=12000,midLon=-75,midLat=-20;
 export function createWind({get,scene,renderer,camera,viewport,$}){
-let active=[];const tubes=createWindTubes(THREE,scene,$);let representation="particles";
+let active=[];
 function texture(data,w,h){const t=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.FloatType);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t;}
 function unpack(b,m){const [ny,nx]=m.shape,n=ny*nx,nc=m.components.length;if(b.byteLength!==n*nc*2)throw Error('Unexpected binary size');const a=new DataView(b),out=new Float32Array(n*4);for(let i=0;i<n;i++){let valid=true;for(let c=0;c<nc;c++){const q=a.getInt16((c*n+i)*2,true);if(q===m.missing_value)valid=false;out[4*i+c]=q*m.scales[c];}out[4*i+3]=valid?1:0;}return texture(out,nx,ny);}
 function addSeed(pts,x,y){const lon=-144+(x+.5)*.5,lat=-70+(y+.5)*.5;if(lon>=viewBounds.x&&lon<=viewBounds.z&&lat>=viewBounds.y&&lat<=viewBounds.w)pts.push(lon,lat);}
@@ -130,7 +129,7 @@ const ribbonFrag=`uniform float brightness;varying float vAlpha,vSide;varying ve
 const simScene=new THREE.Scene(),simCam=new THREE.Camera();const simQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2));simQuad.frustumCulled=false;simScene.add(simQuad);
 let tick=0;
 const viewBounds=new THREE.Vector4(-144,-70,-6,30);const ray=new THREE.Raycaster();const plane=new THREE.Plane(new THREE.Vector3(0,1,0),0);const hit=new THREE.Vector3();let lastView=0;
-function updateView(now){if(representation==="tubes")return;if(now-lastView<250)return;lastView=now;camera.updateMatrixWorld();let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;for(const x of [-1,0,1])for(const y of [-1,0,1]){ray.setFromCamera(new THREE.Vector2(x,y),camera);if(!ray.ray.intersectPlane(plane,hit))continue;west=Math.min(west,hit.x+midLon);east=Math.max(east,hit.x+midLon);south=Math.min(south,midLat-hit.z);north=Math.max(north,midLat-hit.z);}if(!Number.isFinite(west))return;const dx=Math.max(2,(east-west)*.2),dy=Math.max(2,(north-south)*.2);const b=new THREE.Vector4(Math.max(-144,west-dx),Math.max(-70,south-dy),Math.min(-6,east+dx),Math.min(30,north+dy));if(b.x>=b.z||b.y>=b.w)return;if(b.clone().sub(viewBounds).length()<.5)return;viewBounds.copy(b);for(const a of active)a.refreshSeeds();}
+function updateView(now){if(now-lastView<250)return;lastView=now;camera.updateMatrixWorld();let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;for(const x of [-1,0,1])for(const y of [-1,0,1]){ray.setFromCamera(new THREE.Vector2(x,y),camera);if(!ray.ray.intersectPlane(plane,hit))continue;west=Math.min(west,hit.x+midLon);east=Math.max(east,hit.x+midLon);south=Math.min(south,midLat-hit.z);north=Math.max(north,midLat-hit.z);}if(!Number.isFinite(west))return;const dx=Math.max(2,(east-west)*.2),dy=Math.max(2,(north-south)*.2);const b=new THREE.Vector4(Math.max(-144,west-dx),Math.max(-70,south-dy),Math.min(-6,east+dx),Math.min(30,north+dy));if(b.x>=b.z||b.y>=b.w)return;if(b.clone().sub(viewBounds).length()<.5)return;viewBounds.copy(b);for(const a of active)a.refreshSeeds();}
 
 function target(w,h){return new THREE.WebGLRenderTarget(w,h,{type:THREE.FloatType,format:THREE.RGBAFormat,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});}
 class Layer{
@@ -161,18 +160,18 @@ class Layer{
  dispose(){scene.remove(this.obj);this.g.dispose();this.mat.dispose();this.sim.dispose();this.r.dispose();this.w.dispose();this.disposeFields();}
 }
 
-async function prepare(model,t,levels,mode,representation="particles"){const n=Math.min(4000,Math.floor((mode==='3d'?4000:BUDGET)/Math.max(1,levels.length)));const [vol,packs]=await Promise.all([mode==='3d'&&levels.some(l=>l!=='10m')?loadVolume(model,t):null,Promise.all(levels.map(l=>load(model,l,t)))]);return {vol,packs,n,levels,model,representation};}
-function clearWarm(){tubes.clearWarm();for(const a of active)a.clearWarm();releaseVolume(stagedVolume);stagedVolume=null;}
-function warmTasks(wp){const {vol,packs,n,levels,model,representation}=wp;if(representation==='tubes')return [()=>tubes.stage(wp)];
+async function prepare(model,t,levels,mode){const n=Math.min(4000,Math.floor((mode==='3d'?4000:BUDGET)/Math.max(1,levels.length)));const [vol,packs]=await Promise.all([mode==='3d'&&levels.some(l=>l!=='10m')?loadVolume(model,t):null,Promise.all(levels.map(l=>load(model,l,t)))]);return {vol,packs,n,levels,model};}
+function clearWarm(){for(const a of active)a.clearWarm();releaseVolume(stagedVolume);stagedVolume=null;}
+function warmTasks({vol,packs,n,levels,model}){
  const tasks=[];if(vol)tasks.push(()=>{if(stagedVolume?.key!==vol.key){releaseVolume(stagedVolume);stagedVolume=null;stagedVolume=acquireVolume(vol);}renderer.initTexture(stagedVolume.a);if(stagedVolume.b!==stagedVolume.a)renderer.initTexture(stagedVolume.b);});
  for(let i=0;i<levels.length;i++){const l=levels[i],a=active.find(x=>x.level===l),useVol=l!=='10m'&&!!vol;if(a&&a.model===model&&a.n===n&&a.volumeMode===useVol)tasks.push(()=>a.stagePack(packs[i],useVol?stagedVolume:null));}
  return tasks;
 }
-function show(wp,reset){const {vol,packs,n,levels,model}=wp;representation=wp.representation||"particles";if(representation==="tubes"){for(const a of active)a.dispose();active=[];releaseVolume(stagedVolume);stagedVolume=null;tubes.show(wp);return;}tubes.clear();const old=new Map(active.map(a=>[a.level,a])),next=[];for(let i=0;i<levels.length;i++){const l=levels[i],a=old.get(l),volume=l==='10m'?null:vol;if(a&&a.model===model&&a.n===n&&a.volumeMode===!!volume){a.setPack(packs[i],volume);if(reset)a.initial=true;next.push(a);old.delete(l);}else next.push(new Layer(l,model,packs[i],n,volume));}for(const a of old.values())a.dispose();active=next;releaseVolume(stagedVolume);stagedVolume=null;}
-function clear(){tubes.clear();clearWarm();for(const a of active)a.dispose();active=[];}
+function show({vol,packs,n,levels,model},reset){const old=new Map(active.map(a=>[a.level,a])),next=[];for(let i=0;i<levels.length;i++){const l=levels[i],a=old.get(l),volume=l==='10m'?null:vol;if(a&&a.model===model&&a.n===n&&a.volumeMode===!!volume){a.setPack(packs[i],volume);if(reset)a.initial=true;next.push(a);old.delete(l);}else next.push(new Layer(l,model,packs[i],n,volume));}for(const a of old.values())a.dispose();active=next;releaseVolume(stagedVolume);stagedVolume=null;}
+function clear(){clearWarm();for(const a of active)a.dispose();active=[];}
 function prefetch(model,t,levels,mode){return windMeta(model).then(m=>Promise.all((mode==='3d'?PRESSURES.map(String).concat(levels.includes('10m')?['10m']:[]):levels).map(l=>frame(model,l,m,t))));}
-function step(blend,dt=STEP){if(representation==="tubes")return;tick++;for(const a of active)a.step(blend,dt);}
-function draw(blend){if(representation==="tubes"){tubes.draw();return;}for(const a of active)a.draw(blend);}
-function diagnostics(){if(representation==="tubes")return tubes.diagnostics();return active.map(a=>`${a.level}: ${a.n} partículas asignadas (sin lectura GPU)`);}
-return {prepare,show,clear,prefetch,step,draw,updateView,diagnostics,warmTasks,clearWarm};
+function step(blend,dt=STEP){tick++;for(const a of active)a.step(blend,dt);}
+function draw(blend){for(const a of active)a.draw(blend);}
+function diagnostics(){return active.map(a=>`${a.level}: ${a.n} partículas asignadas (sin lectura GPU)`);}
+return {prepare,show,clear,prefetch,step,draw,updateView,diagnostics,warmTasks,clearWarm,loadVolume};
 }
