@@ -16,6 +16,7 @@ export async function forecastPlan(c,get,signal){
  async function scalar(path){const m=await meta(path,90);products.push({m,urls:i=>[root+path+String(i).padStart(3,'0')+'.bin.gz?v=90']});}
  if(c.base==='temperature'){const m=await meta('',80);if(!m.binary_file)throw Error('Binario T2m no definido');products.push({m,urls:()=>[root+m.binary_file+'?v=80']});}
  else if(c.base!=='none')await scalar(c.base+'/');
+ if(c.surface&&c.surface!=='none')await scalar(c.surface+'/');
  if(c.air==='wind'&&c.levels.length){const m=await meta('wind/',70);if(!Array.isArray(m.frames)||m.frames.length!==m.times.length)throw Error('Plazos de viento incompatibles');const levels=new Set(c.levels.map(String));if(c.mode==='3d'&&c.levels.some(l=>l!=='10m'))for(const l of m.levels)levels.add(String(l));products.push({m,urls:i=>[...levels].map(l=>root+'wind/'+(l==='10m'?'surface/':'pressure/'+l+'_')+m.frames[i]+'?v=70')});}
  else if(c.air==='temperature3d')await scalar('temperature_volume/');
  else if(c.air==='omega'){const m=await meta('wind/',70);if(!Array.isArray(m.frames)||m.frames.length!==m.times.length)throw Error('Plazos de viento incompatibles');products.push({m,urls:i=>m.levels.map(l=>root+'wind/pressure/'+l+'_'+m.frames[i]+'?v=70')});}

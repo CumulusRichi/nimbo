@@ -4,8 +4,12 @@ import {replacePair} from './texture_pair.js?v=117';
 // Total column cloud cover. The displaced surface is a graphical glyph, NOT
 // a cloud base, top, thickness, or a reconstruction of vertical cloud fraction.
 export function createCloudCover(T,get,scene,floor){
- const load=scalarLoader(get,'cloud_cover',[401,553]);
- let pair=null,mesh=null,source=null,plane=null;
+ const readField=scalarLoader(get,'cloud_cover',[401,553]);
+ let referenceMax=0;
+ async function load(model,t){const [p,m]=await Promise.all([readField(model,t),get('site/assets/terrain/010deg/meta.json',true).catch(()=>null)]);if(Number.isFinite(m?.maximum))referenceMax=m.maximum;return p;}
+ // Keep the cloud mesh out of scene.children so base overlays cannot mistake it for terrain.
+ const group=new T.Group();scene.add(group);
+ let pair=null,mesh=null,source=null,plane=null,maxGeometry=null,maxVersion=-1,maxHeight=0;
  const tex=q=>{
   const a=new Uint8Array(q.length*2);
   for(let i=0;i<q.length;i++){
@@ -26,17 +30,20 @@ export function createCloudCover(T,get,scene,floor){
   return vec2(mix(x.r,y.r,blend),min(x.g,y.g));
  }`;
  const mat=new T.ShaderMaterial({
-  uniforms:{a:{value:null},b:{value:null},blend:{value:0},minimum:{value:.2},opacity:{value:.75},relief:{value:0}},
+  uniforms:{a:{value:null},b:{value:null},blend:{value:0},minimum:{value:.2},opacity:{value:.75},relief:{value:0},lift:{value:0},ceiling:{value:0}},
   vertexShader:`
    precision highp float;
-   varying vec2 ll;varying vec3 worldPos;uniform float relief;
+   varying vec2 ll;varying vec3 worldPos;uniform float relief,lift,ceiling;
    ${sample}
    void main(){
     vec3 w=(modelMatrix*vec4(position,1.)).xyz;
     ll=vec2((w.x+69.)/138.,(50.-w.z)/100.);
-    if(relief>0.){
+    if(lift>0.){
      vec2 s=field(texUV(ll));
-     if(s.g>.999)w.y+=relief*smoothstep(0.,1.,s.r);
+     float fraction=lift;
+     // Keep cloud-shaped relief even at 100%; strongest cover reaches the ceiling.
+     if(s.g>.999)fraction=lift*mix(.65,1.,smoothstep(0.,1.,s.r));
+     w.y=mix(w.y,ceiling,fraction);
     }
     worldPos=w;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
    }`,
@@ -72,7 +79,7 @@ export function createCloudCover(T,get,scene,floor){
  });
  function show(p){
   if(!p){
-   if(mesh)scene.remove(mesh);mesh=source=null;
+   if(mesh)group.remove(mesh);mesh=source=null;
    if(pair){pair.a.dispose();if(pair.b!==pair.a)pair.b.dispose();pair=null;}
    mat.uniforms.a.value=mat.uniforms.b.value=null;return;
   }
@@ -81,19 +88,15 @@ export function createCloudCover(T,get,scene,floor){
  function draw(blend){
   if(!pair)return;
   const $=id=>document.getElementById(id),lift=Number($('cloudElevation').value);
-  const terrain=scene.children.find(o=>o!==mesh&&o.isMesh&&o.geometry?.attributes?.color&&o.geometry?.attributes?.uv)||floor;
-  // 0.5-degree graphical mesh: 110,400 triangles, created only if needed.
-  // The original 0.25-degree texture is unchanged; opacity samples it directly.
-  if(lift>0&&!plane){plane=new T.PlaneGeometry(138,100,276,200);plane.rotateX(-Math.PI/2);}
-  const next=lift>0?plane:terrain.geometry;
-  if(source!==next){if(mesh)scene.remove(mesh);source=next;mesh=new T.Mesh(next,mat);mesh.renderOrder=2;mesh.frustumCulled=false;scene.add(mesh);}
-  if(lift>0){
-   mesh.rotation.set(0,0,0);mesh.scale.set(1,1,1);
-   mesh.position.set(0,8500*Number($('height').value)/111000+lift*.08,0);
-  }else{mesh.position.copy(terrain.position);mesh.quaternion.copy(terrain.quaternion);mesh.scale.copy(terrain.scale);}
+  const terrain=scene.children.find(o=>o!==mesh&&o.isMesh&&o.material?.isMeshLambertMaterial&&o.geometry?.attributes?.color&&o.geometry?.attributes?.uv)||floor;
+  if(terrain===floor&&!plane){plane=new T.PlaneGeometry(138,100,276,200);plane.rotateX(-Math.PI/2);}
+  const next=terrain===floor?plane:terrain.geometry;
+  if(source!==next){if(mesh)group.remove(mesh);source=next;mesh=new T.Mesh(next,mat);mesh.renderOrder=2;mesh.frustumCulled=false;group.add(mesh);}
+  if(terrain===floor){mesh.position.set(0,0,0);mesh.quaternion.identity();mesh.scale.set(1,1,1);}else{mesh.position.copy(terrain.position);mesh.quaternion.copy(terrain.quaternion);mesh.scale.copy(terrain.scale);}
+  const pos=next.attributes.position;
+  if(maxGeometry!==next||maxVersion!==pos.version){maxGeometry=next;maxVersion=pos.version;maxHeight=0;if(terrain!==floor)for(let i=0;i<pos.count;i++)maxHeight=Math.max(maxHeight,pos.getY(i));}
   const u=mat.uniforms;u.blend.value=blend;u.minimum.value=Number($('cloudMin').value)/100;u.opacity.value=Number($('cloudOpacity').value)/100;
-  // World units, intentionally unrelated to actual atmospheric heights.
-  u.relief.value=lift>0?4*Math.sqrt(lift/100):0;
+  u.lift.value=lift/100;u.ceiling.value=terrain===floor?referenceMax*Number($('height').value)/111000:maxHeight;u.relief.value=lift>0&&u.ceiling.value>0?1:0;
  }
  return {load,show,draw};
 }
