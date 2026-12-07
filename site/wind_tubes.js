@@ -2,7 +2,7 @@
 // Enhanced seeding and longer integration; no synthetic twist is added.
 const NX=277,NY=201,N=NX*NY,P=[1000,925,850,700,600,500,400,300,250,200,150,100,50],S=[.1,.1,1,.001];
 const R=6371000,D=180/Math.PI/R;
-const MAX_STEPS=96,REFINED_STEPS=160,SIDES=6,SHORT_STEPS=16,DISPLAY_STEPS=40,MAX_TUBES=1400;
+const MAX_STEPS=128,REFINED_STEPS=160,SIDES=6,DISPLAY_STEPS=40,MAX_TUBES=1400;
 const BASE_LON_SEEDS=40,BASE_LAT_SEEDS=30,BASE_SEED_MAX=BASE_LON_SEEDS*BASE_LAT_SEEDS*P.length;
 const REFINED_TOP=28,REFINED_RADII=[0,.45,.9,1.35],REFINED_ANGLES=[0,Math.PI/2,Math.PI,3*Math.PI/2],SEED_LIMIT=28000;
 // Direct pressure bracket and bilinear interpolation; identical arithmetic to v132.
@@ -11,22 +11,13 @@ function bracket(p){return pressureIndex[Math.ceil(p)];}
 export function sample(a,lon,lat,p){if(p>1000||p<50)return null;const x=(lon+144)*2,y=(lat+70)*2;if(x<0||y<0||x>276||y>200)return null;const i=Math.min(275,Math.floor(x)),j=Math.min(199,Math.floor(y)),f=x-i,g=y-j,b=j*NX+i,k=bracket(p),o=k*4*N,exact=Math.abs(p-P[k])<1e-7;
  const v=new Array(4),w=exact?0:(P[k]-p)/(P[k]-P[k+1]);for(let c=0;c<4;c++){let t=o+c*N+b,A=a[t],B=a[t+1],C=a[t+NX],E=a[t+NX+1];if(A===-32768||B===-32768||C===-32768||E===-32768)return null;const u=((A*(1-f)+B*f)*(1-g)+(C*(1-f)+E*f)*g)*S[c];if(exact){v[c]=u;continue;}t+=4*N;A=a[t];B=a[t+1];C=a[t+NX];E=a[t+NX+1];if(A===-32768||B===-32768||C===-32768||E===-32768)return null;const z=((A*(1-f)+B*f)*(1-g)+(C*(1-f)+E*f)*g)*S[c];v[c]=u+(z-u)*w;}return v;}
 function advance(p,v,dt){return [p[0]+v[0]*D*dt/Math.cos(p[1]*Math.PI/180),p[1]+v[1]*D*dt,p[2]+v[3]*dt/100];}
-// Resume the exact same RK2 integration; the short pass is not repeated.
-function traceState(a,seed){const initial=sample(a,...seed);if(!initial)return null;return {seed,initial,center:[seed[0],seed[1],initial[2],initial[3],seed[2],Math.hypot(initial[0],initial[1])],f:{p:seed,v:initial,dist:0,out:[],done:false,closed:false},b:{p:seed,v:initial,dist:0,out:[],done:false,closed:false}};}
-function extendTrace(a,state,steps){const {seed,initial,center}=state;
- function side(st,sign){if(st.done)return;let {p,v,dist}=st;for(let k=st.out.length;k<steps;k++){
- const speed=Math.hypot(v[0],v[1]),dt=sign*Math.min(1200,22000/Math.max(1,speed),800/Math.max(.001,Math.abs(v[3])));
- const mid=advance(p,v,dt/2),m=sample(a,...mid);if(!m){st.done=true;break;}const q=advance(p,m,dt),w=sample(a,...q);if(!w){st.done=true;break;}
- const dx=(q[0]-p[0])*Math.cos(p[1]*Math.PI/180),dy=q[1]-p[1],ds=Math.hypot(dx,dy)/D;
- if(Math.hypot(q[0]-p[0],dy,(q[2]-p[2])/100)<1e-7){st.done=true;break;}
- st.out.push([q[0],q[1],w[2],w[3],q[2],Math.hypot(w[0],w[1])]);dist+=ds;p=q;v=w;
- if(k>=40&&dist>250000&&Math.abs(q[2]-seed[2])<.75&&Math.hypot((q[0]-seed[0])*Math.cos(seed[1]*Math.PI/180),q[1]-seed[1])/D<Math.min(5000,Math.max(500,ds*.55))&&w[0]*initial[0]+w[1]*initial[1]>0){st.closed=st.done=true;break;}}
- Object.assign(st,{p,v,dist});}
- side(state.f,1);if(state.f.closed){const line=[center,...state.f.out];line.closed=true;return line;}
- side(state.b,-1);if(state.b.closed){const line=[...state.b.out.slice().reverse(),center];line.closed=true;return line;}
- const line=[...state.b.out.slice().reverse(),center,...state.f.out];return line.length>=7?line:null;
-}
-export function trace(a,seed,steps=MAX_STEPS){const st=traceState(a,seed);return st?extendTrace(a,st,steps):null;}
+// v130 complete bidirectional RK2 path, without early loop termination.
+export function trace(a,seed,steps=MAX_STEPS){const initial=sample(a,...seed);if(!initial)return null;function side(sign){let p=seed,v=initial;const out=[];for(let k=0;k<steps;k++){
+ const dt=sign*Math.min(1200,22000/Math.max(1,Math.hypot(v[0],v[1])),800/Math.max(.001,Math.abs(v[3])));
+ const mid=advance(p,v,dt/2),m=sample(a,...mid);if(!m)break;const q=advance(p,m,dt),w=sample(a,...q);if(!w)break;
+ if(Math.hypot(q[0]-p[0],q[1]-p[1],(q[2]-p[2])/100)<1e-7)break;out.push([q[0],q[1],w[2],w[3],q[2],Math.hypot(w[0],w[1])]);p=q;v=w;}
+ return out;}
+ const line=[...side(-1).reverse(),[seed[0],seed[1],initial[2],initial[3],seed[2],Math.hypot(initial[0],initial[1])],...side(1)];return line.length>=7?line:null;}
 // Precompute centered differences in native grid coordinates. Interpolate the
 // linear derivatives, then apply metric terms and nonlinear Okubo-Weiss.
 function invalidStencil(a,o,b){for(let c=2;c<4;c++){const q=o+c*N+b;if(a[q]===-32768||a[q-1]===-32768||a[q+1]===-32768||a[q-NX]===-32768||a[q+NX]===-32768)return true;}return false;}
@@ -49,50 +40,28 @@ function pressureLevelsAround(p){const idx=Math.max(0,P.findIndex(v=>v===p));con
 function keySeed(lon,lat,p){return `${lon.toFixed(2)}:${lat.toFixed(2)}:${Math.round(p)}`;}
 const FILTERS=['all','up','down','cyclone','rotation','jet'],SCORES=['up','down','cyclone','rotation','jet','vertical','length'];
 function topBy(lines,key,n=REFINED_TOP){return [...lines].filter(l=>l.score[key]>0).sort((a,b)=>(b.score[key]-a.score[key])||((b.score.vertical+b.score.length)-(a.score.vertical+a.score.length))).slice(0,n);}
-// Locate rotation-dominated connected regions on each isobaric surface.
-// No geographical targets: only the current U,V gradients determine the anchors.
-export function vortexAnchors(a,g){const nx=Math.floor((NX-3)/2)+1,ny=Math.floor((NY-3)/2)+1,n=nx*ny,regions=[];
- for(let k=0;k<P.length;k++){const values=new Float32Array(n),seen=new Uint8Array(n),queue=new Int32Array(n),o=k*4*N;
-  for(let j=0;j<ny;j++){const y=1+2*j,lat=-70+y*.5;if(Math.abs(lat)<5)continue;const phi=lat*Math.PI/180,c=Math.cos(phi),t=Math.tan(phi)/R;
-   for(let i=0;i<nx;i++){const x=1+2*i,b=y*NX+x,d=4*(k*N+b),ux=g[d]/c-a[o+N+b]*.1*t,vx=g[d+1]/c+a[o+b]*.1*t,uy=g[d+2],vy=g[d+3],z=vx-uy,ow=(ux-vy)**2+(vx+uy)**2-z*z;if(ow<0)values[j*nx+i]=Math.sign(z*lat)*Math.sqrt(-ow)*1e5;}}
-  for(let b=0;b<n;b++){const sign=Math.sign(values[b]);if(!sign||seen[b])continue;let head=0,tail=1,peak=b,weight=0;queue[0]=b;seen[b]=1;
-   while(head<tail){const q=queue[head++],x=q%nx,y=Math.floor(q/nx);weight+=Math.abs(values[q]);if(Math.abs(values[q])>Math.abs(values[peak]))peak=q;for(const v of [x?q-1:-1,x+1<nx?q+1:-1,y?q-nx:-1,y+1<ny?q+nx:-1])if(v>=0&&!seen[v]&&Math.sign(values[v])===sign){seen[v]=1;queue[tail++]=v;}}
-   if(tail<3)continue;const lat=-69.5+Math.floor(peak/nx),lon=-143.5+peak%nx;regions.push({seed:[lon,lat,P[k]],sign,strength:Math.abs(values[peak]),area:tail*Math.cos(lat*Math.PI/180),weight,radius:Math.max(.45,Math.sqrt(tail*Math.cos(lat*Math.PI/180)/Math.PI))});}}
- // Rank by integrated strength, suppress neighboring centers in adjacent levels first.
- const out=[];for(const sign of [-1,1]){const ranked=regions.filter(r=>r.sign===sign).sort((a,b)=>b.weight-a.weight),chosen=[];for(const r of ranked){if(chosen.length>=REFINED_TOP)break;const [x,y,p]=r.seed;if(chosen.some(q=>Math.hypot((x-q.seed[0])*Math.cos(y*Math.PI/180),y-q.seed[1])<Math.max(2,Math.min(6,r.radius,q.radius))&&Math.abs(p-q.seed[2])<=150))continue;chosen.push(r);}out.push(...chosen);}return out;
+// v130 seed distribution, full-path scoring and refinement. Compact each
+// candidate immediately: its full-path metrics remain available for ranking.
+export function buildLines(buf){const a=new Int16Array(buf);if(a.length!==13*4*N)throw Error('Volumen de viento incompatible');const started=performance.now(),g=gradientGrid(a),lines=[],seen=new Set();let seedCount=0,baseCount=0,refinedCount=0;
+ function addSeed(lon,lat,p,refined=false){if(seedCount>=SEED_LIMIT||lon<-144||lon>-6||lat<-70||lat>30)return;const key=keySeed(lon,lat,p);if(seen.has(key))return;seen.add(key);seedCount++;const seed=[lon,lat,p],line=trace(a,seed,refined?REFINED_STEPS:MAX_STEPS);if(!line)return;const score=metrics(a,line,g),part=displayPart({seed,line}),points=new Float32Array(part.length*7);for(let i=0;i<part.length;i++)for(let j=0;j<7;j++)points[7*i+j]=part[i][j]===null?NaN:part[i][j];lines.push({seed,score,points});if(refined)refinedCount++;else baseCount++;}
+ for(let j=0;j<BASE_LAT_SEEDS;j++)for(let i=0;i<BASE_LON_SEEDS;i++)for(let k=0;k<P.length;k++){const lon=-144+(i+.22+((j+k)%4)*.16)*138/BASE_LON_SEEDS,lat=-70+(j+.22+((i+2*k)%4)*.16)*100/BASE_LAT_SEEDS;addSeed(lon,lat,P[k]);}
+ const anchors=[...new Set([...topBy(lines,'cyclone'),...topBy(lines,'rotation'),...topBy(lines,'up'),...topBy(lines,'down'),...topBy(lines,'jet')])];
+ for(const anchor of anchors){const [lon,lat,p]=anchor.seed;for(const level of pressureLevelsAround(p))for(const r of REFINED_RADII){if(r===0){addSeed(lon,lat,level,true);continue;}for(const ang of REFINED_ANGLES)addSeed(lon+r*Math.cos(ang)/Math.max(.35,Math.cos(lat*Math.PI/180)),lat+r*Math.sin(ang),level,true);}if(seedCount>=SEED_LIMIT)break;}
+ const keep=new Set();for(const filter of FILTERS)for(const l of selectLines(lines,filter,100,0)){(l.filters??=[]).push(filter);keep.add(l);}return {lines:[...keep],seedCount,baseCount,refinedCount,extendedCount:lines.length,calcMs:Math.round(performance.now()-started)};
 }
-
-export function buildLines(buf){const a=new Int16Array(buf);if(a.length!==13*4*N)throw Error('Volumen de viento incompatible');const started=performance.now(),g=gradientGrid(a),candidates=[],seen=new Set();let seedCount=0,baseCount=0,refinedCount=0;
- function screen(lon,lat,p,refined=false){if(seedCount>=SEED_LIMIT||lon<-144||lon>-6||lat<-70||lat>30)return;const key=keySeed(lon,lat,p);if(seen.has(key))return;seen.add(key);seedCount++;const seed=[lon,lat,p],state=traceState(a,seed),line=state?extendTrace(a,state,SHORT_STEPS):null;if(!line)return;const score=metrics(a,line,g);candidates.push({seed,score,refined,state});if(refined)refinedCount++;else baseCount++;}
- for(let j=0;j<BASE_LAT_SEEDS;j++)for(let i=0;i<BASE_LON_SEEDS;i++)for(let k=0;k<P.length;k++){const lon=-144+(i+.22+((j+k)%4)*.16)*138/BASE_LON_SEEDS,lat=-70+(j+.22+((i+2*k)%4)*.16)*100/BASE_LAT_SEEDS;screen(lon,lat,P[k]);}
- // Recover the earlier, cleaner look by focusing the refinement on the same
- // families of structures that already stood out in the base pass, instead of
- // aggressively adding local vortex anchors everywhere.
- const anchors=[...new Set([...topBy(candidates,'cyclone'),...topBy(candidates,'rotation'),...topBy(candidates,'up'),...topBy(candidates,'down'),...topBy(candidates,'jet')])];
- for(const anchor of anchors){const [lon,lat,p]=anchor.seed;for(const level of pressureLevelsAround(p))for(const r of REFINED_RADII){if(r===0){screen(lon,lat,level,true);continue;}for(const ang of REFINED_ANGLES)screen(lon+r*Math.cos(ang)/Math.max(.35,Math.cos(lat*Math.PI/180)),lat+r*Math.sin(ang),level,true);}if(seedCount>=SEED_LIMIT)break;}
- // Keep the optimized two-stage pipeline, but extend only coherent candidates.
- const shortlist=new Set();
- for(const c of selectLines(candidates,'all',100,0,1200))shortlist.add(c);
- for(const filter of ['up','down','cyclone','rotation','jet'])for(const c of selectLines(candidates,filter,100,0,160))shortlist.add(c);
- for(const c of candidates)if(!shortlist.has(c))c.state=null;
- const lines=[];for(const c of shortlist){const line=extendTrace(a,c.state,c.refined?REFINED_STEPS:MAX_STEPS);c.state=null;if(!line)continue;const item={seed:c.seed,line,score:metrics(a,line,g)},part=displayPart(item),points=new Float32Array(part.length*7);for(let i=0;i<part.length;i++)for(let j=0;j<7;j++)points[7*i+j]=part[i][j]===null?NaN:part[i][j];lines.push({seed:c.seed,score:item.score,points});}
- const keep=new Set();for(const filter of FILTERS)for(const l of selectLines(lines,filter,100,0)){(l.filters??=[]).push(filter);keep.add(l);}return {lines:[...keep],seedCount,baseCount,refinedCount,extendedCount:shortlist.size,calcMs:Math.round(performance.now()-started)};
-}
-export function selectLines(lines,filter,density,threshold,override=null){const limit=override??Math.max(1,Math.round(MAX_TUBES*density/100));const ranked=lines.filter(l=>(!l.filters||l.filters.includes(filter))&&(filter==='all'||(l.score[filter]>0&&l.score[filter]>=threshold))).slice();
+export function selectLines(lines,filter,density,threshold){const limit=Math.max(1,Math.round(MAX_TUBES*density/100));const ranked=lines.filter(l=>(!l.filters||l.filters.includes(filter))&&(filter==='all'||(l.score[filter]>0&&l.score[filter]>=threshold))).slice();
  if(filter!=='all')ranked.sort((a,b)=>((b.score[filter]*3+b.score.vertical*.02+b.score.length*.03)-(a.score[filter]*3+a.score.vertical*.02+a.score.length*.03))||((b.score.length+b.score.vertical)-(a.score.length+a.score.vertical)));
  else ranked.sort((a,b)=>a.seed[1]-b.seed[1]||a.seed[0]-b.seed[0]||a.seed[2]-b.seed[2]);
- const spacing=filter==='cyclone'||filter==='rotation'?{dxy:2.2,dp:100}:filter==='all'?{dxy:1.2,dp:50}:{dxy:1.4,dp:60};
- const out=[],bins=new Map(),{dxy,dp}=spacing;
+ const out=[],bins=new Map();const dxy=1.0,dp=40;
  for(const l of ranked){const [x,y,p]=l.seed,ix=Math.floor(x/dxy),iy=Math.floor(y/dxy),ip=Math.floor(p/dp);let close=false;for(let dx=-1;dx<=1&&!close;dx++)for(let dy=-1;dy<=1&&!close;dy++)for(let dz=-1;dz<=1&&!close;dz++){const bucket=bins.get((ix+dx)*65536+(iy+dy)*256+ip+dz)||[];close=bucket.some(o=>Math.hypot(o.seed[0]-x,o.seed[1]-y)<dxy&&Math.abs(o.seed[2]-p)<dp);}if(close)continue;const key=ix*65536+iy*256+ip;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(l);out.push(l);if(filter!=='all'&&out.length>=limit)break;}
  if(filter==='all'&&out.length>limit)return Array.from({length:limit},(_,i)=>out[Math.floor((i+.5)*out.length/limit)]);return out;}
-
 const neg=[[229,231,235],[178,244,227],[34,207,181],[0,135,124]],pos=[[229,231,235],[248,228,176],[238,179,75],[199,122,19]];
 function palette(w,max=2){const p=w<0?neg:pos,t=Math.min(1,Math.abs(w)/max),x=t<.25?t*4:t<.5?1+(t-.25)*4:2+(t-.5)*2,i=Math.min(2,Math.floor(x)),f=x-i;return p[i].map((v,k)=>(v+(p[i+1][k]-v)*f)/255);}
 function tubePalette(q,mode,max){if(mode==='omega')return palette(q[3],max);if(mode==='vort'){if(!Number.isFinite(q[6]))return [.5,.5,.5];const p=q[6]<0?[[229,231,235],[154,172,239],[83,91,200],[53,37,143]]:[[229,231,235],[239,169,182],[216,58,89],[153,13,56]],v=Math.min(1,Math.abs(q[6])/max),x=v<.25?v*4:v<.5?1+(v-.25)*4:2+(v-.5)*2,i=Math.min(2,Math.floor(x));return p[i].map((a,k)=>(a+(p[i+1][k]-a)*(x-i))/255);}const p=[[.404,.910,.980],[.400,.902,.659],[.973,.882,.416],[.984,.463,.333]],v=Math.min(3,q[5]/(max/3)),i=Math.min(2,Math.floor(v));return p[i].map((a,k)=>a+(p[i+1][k]-a)*(v-i));}
 // Compact, versioned cache packet: only the visible portion of each retained
 // line is stored; scores still describe the full integrated path.
-const MAGIC=0x4e543134,HEADER=9;
-function displayPart(l){if(l.line.closed){const n=l.line.length;if(n<=81)return l.line;return Array.from({length:81},(_,i)=>l.line[Math.round(i*(n-1)/80)]);}const mid=l.line.findIndex(q=>q[0]===l.seed[0]&&q[1]===l.seed[1]&&q[4]===l.seed[2]);return l.line.slice(Math.max(0,mid-DISPLAY_STEPS),Math.min(l.line.length,mid+DISPLAY_STEPS+1));}
+const MAGIC=0x4e543136,HEADER=9;
+function displayPart(l){const mid=l.line.findIndex(q=>q[0]===l.seed[0]&&q[1]===l.seed[1]&&q[4]===l.seed[2]);return l.line.slice(Math.max(0,mid-DISPLAY_STEPS),Math.min(l.line.length,mid+DISPLAY_STEPS+1));}
 export function packLines(result){const lines=result.lines,parts=lines.map(l=>l.points),n=lines.length,np=parts.reduce((s,p)=>s+p.length/7,0),buf=new ArrayBuffer(4*(HEADER+n+1+n*3+n*SCORES.length+n+np*7)),head=new Uint32Array(buf,0,HEADER);head.set([MAGIC,n,np,result.seedCount,result.baseCount,result.refinedCount,result.extendedCount,result.calcMs,0]);let o=HEADER*4;const offsets=new Uint32Array(buf,o,n+1);o+=offsets.byteLength;const seeds=new Float32Array(buf,o,n*3);o+=seeds.byteLength;const scores=new Float32Array(buf,o,n*SCORES.length);o+=scores.byteLength;const masks=new Uint32Array(buf,o,n);o+=masks.byteLength;const points=new Float32Array(buf,o,np*7);let k=0;
  for(let i=0;i<n;i++){const l=lines[i];offsets[i]=k;seeds.set(l.seed,3*i);scores.set(SCORES.map(key=>l.score[key]),i*SCORES.length);masks[i]=l.filters.reduce((m,f)=>m|(1<<FILTERS.indexOf(f)),0);points.set(parts[i],k*7);k+=parts[i].length/7;}offsets[n]=k;return buf;}
 export function unpackLines(buf,validateOnly=false){if(!(buf instanceof ArrayBuffer)||buf.byteLength<HEADER*4)throw Error('Caché tubular inválida');const h=new Uint32Array(buf,0,HEADER),n=h[1],np=h[2];if(h[0]!==MAGIC||n>MAX_TUBES*FILTERS.length||np>n*81||buf.byteLength!==4*(HEADER+n+1+n*3+n*SCORES.length+n+np*7))throw Error('Caché tubular incompatible');let o=HEADER*4;const offsets=new Uint32Array(buf,o,n+1);o+=offsets.byteLength;const seeds=new Float32Array(buf,o,n*3);o+=seeds.byteLength;const scores=new Float32Array(buf,o,n*SCORES.length);o+=scores.byteLength;const masks=new Uint32Array(buf,o,n);o+=masks.byteLength;const points=new Float32Array(buf,o,np*7),lines=[];for(let i=0;i<n;i++){if(offsets[i]>offsets[i+1]||offsets[i+1]>np||offsets[i+1]-offsets[i]>81)throw Error('Índice tubular inválido');if(!validateOnly)lines.push({i,seed:Array.from(seeds.subarray(3*i,3*i+3)),score:Object.fromEntries(SCORES.map((s,j)=>[s,scores[i*SCORES.length+j]])),filters:FILTERS.filter((_,j)=>masks[i]&(1<<j))});}if(offsets[n]!==np)throw Error('Puntos tubulares incompletos');return {lines,offsets,points,seedCount:h[3],baseCount:h[4],refinedCount:h[5],extendedCount:h[6],calcMs:h[7]};}
@@ -108,9 +77,9 @@ export function makeGeometry(buf,s){const {lines,offsets,points}=unpackLines(buf
   }
  }return {positions,normals,colors,indices,visible};}
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope)self.onmessage=e=>{const {id,type,buf,settings}=e.data;try{if(type==='geometry'){const g=makeGeometry(buf,settings);self.postMessage({id,g},[g.positions.buffer,g.normals.buffer,g.colors.buffer,g.indices.buffer]);}else{const packet=packLines(buildLines(buf));self.postMessage({id,packet},[packet]);}}catch(err){self.postMessage({id,error:err.message});}};
-// Bounded worker pool; only explicit full-forecast preparation uses two slots.
-function pool(max){let seq=0;const slots=[],queue=[];function pump(){while(queue.length){let slot=slots.find(s=>!s.job);if(!slot){if(slots.length>=max)return;slot={worker:null,job:null};try{slot.worker=new Worker(new URL('./wind_tubes.js?v=135',import.meta.url),{type:'module'});}catch(e){queue.shift().reject(e);continue;}slots.push(slot);slot.worker.onmessage=e=>{const j=slot.job;if(!j||j.id!==e.data.id)return;slot.job=null;e.data.error?j.reject(Error(e.data.error)):j.resolve(e.data);pump();};slot.worker.onerror=e=>{const j=slot.job;slot.job=null;slot.worker.terminate();slots.splice(slots.indexOf(slot),1);j?.reject(Error(e.message||'Worker tubular no disponible'));pump();};}const j=queue.shift();slot.job=j;try{slot.worker.postMessage({id:j.id,...j.data},j.transfer);}catch(e){slot.job=null;j.reject(e);}}}return (data,transfer=[])=>new Promise((resolve,reject)=>{queue.push({id:++seq,data,transfer,resolve,reject});pump();});}
-const CACHE_NAME='nimbo-tubes-v135',CACHE_MAX=768*1024*1024;
+// Bounded worker pool; explicit full-forecast preparation uses the adaptive slot count.
+function pool(max){let seq=0;const slots=[],queue=[];function pump(){while(queue.length){let slot=slots.find(s=>!s.job);if(!slot){if(slots.length>=max)return;slot={worker:null,job:null};try{slot.worker=new Worker(new URL('./wind_tubes.js?v=136',import.meta.url),{type:'module'});}catch(e){queue.shift().reject(e);continue;}slots.push(slot);slot.worker.onmessage=e=>{const j=slot.job;if(!j||j.id!==e.data.id)return;slot.job=null;e.data.error?j.reject(Error(e.data.error)):j.resolve(e.data);pump();};slot.worker.onerror=e=>{const j=slot.job;slot.job=null;slot.worker.terminate();slots.splice(slots.indexOf(slot),1);j?.reject(Error(e.message||'Worker tubular no disponible'));pump();};}const j=queue.shift();slot.job=j;try{slot.worker.postMessage({id:j.id,...j.data},j.transfer);}catch(e){slot.job=null;j.reject(e);}}}return (data,transfer=[])=>new Promise((resolve,reject)=>{queue.push({id:++seq,data,transfer,resolve,reject});pump();});}
+const CACHE_NAME='nimbo-tubes-v136',CACHE_MAX=768*1024*1024;
 function localStore(){let diskPromise,writeQueue=Promise.resolve(),inventory=null,used=0;const disk=()=>{if(!diskPromise)diskPromise=globalThis.caches?caches.open(CACHE_NAME):Promise.reject(Error('Caché tubular no disponible'));return diskPromise;};const url=(model,m,t)=>{const u=new URL('site/assets/'+model+'/wind/tubes-cache',location.href);u.searchParams.set('cycle',String(m.forecast_date));u.searchParams.set('frame',String(t));return u.href;};const cycleOf=url=>{const u=new URL(url);return u.pathname+'?cycle='+u.searchParams.get('cycle');};const serial=fn=>{const p=writeQueue.then(fn);writeQueue=p.catch(()=>{inventory=null;});return p;};async function index(d){if(inventory)return;const map=new Map();let bytes=0;for(const req of await d.keys()){const r=await d.match(req);if(!r)continue;const size=Number(r.headers.get('x-nimbo-size'))||0;map.set(req.url,size);bytes+=size;}inventory=map;used=bytes;}async function remove(d,k){await d.delete(k);used-=inventory.get(k)||0;inventory.delete(k);}
  return {url,async read(k){try{const d=await disk(),r=await d.match(k);if(!r)return null;const b=await r.arrayBuffer();unpackLines(b,true);return b;}catch{try{await serial(async()=>{const d=await disk();await index(d);await remove(d,k);});}catch{}return null;}},save(k,buf){return serial(async()=>{const d=await disk();await index(d);if(await d.match(k))return;if(inventory.has(k)){used-=inventory.get(k);inventory.delete(k);}for(const other of inventory.keys()){if(used+buf.byteLength<=CACHE_MAX)break;if(cycleOf(other)!==cycleOf(k))await remove(d,other);}if(used+buf.byteLength>CACHE_MAX)throw Error('La caché de tubos supera 768 MiB');await d.put(k,new Response(buf,{headers:{'content-type':'application/octet-stream','x-nimbo-size':String(buf.byteLength)}}));inventory.set(k,buf.byteLength);used+=buf.byteLength;});},prune(k){return serial(async()=>{const d=await disk();await index(d);for(const other of inventory.keys())if(cycleOf(other)!==cycleOf(k))await remove(d,other);});},async has(k){return !!(await (await disk()).match(k));}};}
 // Reserve logical cores for the UI and geometry worker; conservative RAM cap.
