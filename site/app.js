@@ -13,12 +13,12 @@ import {createPWAT,gradient as pwGradient} from './pwat.js?v=125';
 import {createTemperature3D} from './temperature3d.js?v=125';
 import {createTemperatureAdvection} from './temperature_advection.js?v=125';
 import {createOmega} from './omega.js?v=125';
-import {createWindTubes} from './wind_tubes.js?v=130';
+import {createWindTubes} from './wind_tubes.js?v=132';
 import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=125';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=115';
-import {createWind,LEVELS} from './wind.js?v=127';
+import {createWind,LEVELS} from './wind.js?v=131';
 async function start(){
 const $=id=>document.getElementById(id);
 $('togglePanel').onclick=()=>{const hidden=$('panel').classList.toggle('collapsed');$('togglePanel').setAttribute('aria-expanded',String(!hidden));};
@@ -51,7 +51,7 @@ const temperature=createTemperature(THREE,get,scene,floor,mask),pressure=createM
 const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask)};
 const extra25D={freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor)};
 const extra3D={temperature3d:createTemperature3D(THREE,get,scene),vorticity:createVorticity(THREE,get,scene),temperature_advection:createTemperatureAdvection(THREE,get,scene),omega:createOmega(THREE,get,scene)};
-const windTubes=createWindTubes(THREE,scene,$,wind.loadVolume);
+const windTubes=createWindTubes(THREE,scene,$,wind.loadVolume,wind.windMeta);
 let layer2D='temperature',layer25D='none',layer3D='wind';
 const pressureGuide=createPressureGuide(THREE,camera,$);
 function setLegend(kind,title,ticks,note=''){const layer2D=kind==='layer2D',layer25D=kind==='layer25D';$(layer25D?'surfaceTitle':layer2D?'baseTitle':'atmosTitle').textContent=title;const el=$(layer25D?'surfaceText':layer2D?'baseText':'legendText');el.replaceChildren(...ticks.map((t,i)=>{const s=document.createElement('span');s.textContent=Array.isArray(t)?t[0]:t;s.style.left=`${Array.isArray(t)?t[1]:100*i/(ticks.length-1)}%`;return s;}));$(layer25D?'surfaceNote':layer2D?'baseNote':'atmosNote').textContent=note;}
@@ -80,16 +80,18 @@ function stop(){playing=false;playLast=performance.now();syncPlay();}
 function timeTicks(){const el=$('timeTicks');if(!times.length){el.replaceChildren();return;}const indexes=[0,Math.round((times.length-1)/4),Math.round((times.length-1)/2),Math.round(3*(times.length-1)/4),times.length-1];el.replaceChildren(...indexes.map(i=>{const s=document.createElement('span');s.textContent='+'+times[i]+' h';return s;}));}
 function snapshot(t){return {t,model:$('model').value,layer2D,layer25D,layer3D,levels:layer3D==='wind'?($('windRepresentation').value==='tubes'?['925']:[...document.querySelectorAll('.level:checked')].map(x=>x.value)):[],mode:layer3D==='wind'&&$('windRepresentation').value==='tubes'?'3d':$('windMode').value,windRepresentation:layer3D==='wind'?$('windRepresentation').value:'particles'};}
 const key=c=>JSON.stringify(c);
-const selectionKey=c=>{const {windRepresentation,...data}=c;return key({...data,t:0});};
+const selectionKey=c=>key({...c,t:0});
 let preloadTask=null,preloadReady=null;
 function syncPreload(){const b=$('preloadForecast');const active=!!preloadTask,c=snapshot(0),hasData=c.layer2D!=='none'||c.layer25D!=='none'||(c.layer3D==='wind'?c.levels.length>0:c.layer3D!=='none');
- b.disabled=!preloadAvailable()||(!active&&(busy||!shown||!hasData));b.textContent=active?'✕ Cancelar':preloadReady===selectionKey(c)?'✓ Precargado':'↓ Precargar';b.setAttribute('aria-label',active?'Cancelar precarga':'Precargar todo el pronóstico de las capas seleccionadas');b.title=preloadAvailable()?'Descarga los plazos de las capas activas; usa espacio local del navegador':'Caché persistente no disponible';$('play').disabled=active||!hasData;}
+ b.disabled=!preloadAvailable()||(!active&&(busy||!shown||!hasData));b.textContent=active?'✕ Cancelar':preloadReady===selectionKey(c)?'✓ Precargado':'↓ Precargar';b.setAttribute('aria-label',active?'Cancelar precarga':'Precargar todo el pronóstico de las capas seleccionadas');b.title=preloadAvailable()?(c.layer3D==='wind'&&c.windRepresentation==='tubes'?'Descarga los datos y calcula los tubos de todos los plazos; usa caché local':'Descarga los plazos de las capas activas; usa espacio local del navegador'):'Caché persistente no disponible';$('play').disabled=active||!hasData;}
 function invalidatePreload(c){const k=selectionKey(c);if(preloadTask&&preloadTask.key!==k){preloadTask.controller.abort();$('preloadText').textContent='Cancelando precarga anterior…';}if(preloadReady&&preloadReady!==k){preloadReady=null;if(!preloadTask)$('preloadText').textContent='';}syncPreload();}
 $('preloadForecast').onclick=async()=>{
  if(preloadTask){preloadTask.controller.abort();$('preloadText').textContent='Cancelando…';return;}
  if(busy||!shown)return;stop();const c=snapshot(0),k=selectionKey(c),controller=new AbortController();const task={key:k,controller};preloadTask=task;preloadReady=null;syncPreload();$('preloadProgress').hidden=false;$('preloadProgress').removeAttribute('value');$('preloadText').textContent='Comprobando archivos…';
  try{const plan=await forecastPlan(c,get,controller.signal);const result=await preloadForecast(plan,{signal:controller.signal,concurrency:matchMedia('(max-width:700px)').matches?2:3,onProgress:p=>{if(controller.signal.aborted)return;const bar=$('preloadProgress');bar.max=p.fileTotal;bar.value=p.files;$('preloadText').textContent=`${p.done}/${p.total} plazos · ${p.files}/${p.fileTotal} archivos · ${(p.bytes/1048576).toFixed(1)} MiB`;}});
- if(selectionKey(snapshot(0))!==k||controller.signal.aborted)throw new DOMException('Precarga cancelada','AbortError');preloadReady=k;$('preloadText').textContent=`✓ ${result.total}/${result.total} plazos en caché · ${(result.networkBytes/1048576).toFixed(1)} MiB nuevos`;
+ if(selectionKey(snapshot(0))!==k||controller.signal.aborted)throw new DOMException('Precarga cancelada','AbortError');
+ if(c.layer3D==='wind'&&c.windRepresentation==='tubes'){const bar=$('preloadProgress');bar.max=result.total;bar.value=0;$('preloadText').textContent=`Datos ${result.total}/${result.total} · Tubos 0/${result.total}`;await windTubes.precalculate(c.model,result.total,{signal:controller.signal,onProgress:p=>{if(controller.signal.aborted)return;bar.max=p.total;bar.value=p.done;$('preloadText').textContent=`Datos ${result.total}/${result.total} · Tubos ${p.done}/${p.total}`;}});if(selectionKey(snapshot(0))!==k||controller.signal.aborted)throw new DOMException('Precarga cancelada','AbortError');}
+ preloadReady=k;$('preloadText').textContent=c.layer3D==='wind'&&c.windRepresentation==='tubes'?`✓ Datos y tubos ${result.total}/${result.total} preparados`:`✓ ${result.total}/${result.total} plazos en caché · ${(result.networkBytes/1048576).toFixed(1)} MiB nuevos`;
  }catch(e){$('preloadText').textContent=e.name==='AbortError'?'Precarga cancelada · se conservan los archivos guardados':'Precarga incompleta: '+e.message;}
  finally{if(preloadTask===task){preloadTask=null;$('preloadProgress').hidden=true;syncPreload();warm();}}
 };
@@ -181,14 +183,14 @@ renderer.setAnimationLoop(now=>{
  if(playing&&!busy&&!document.hidden&&shown&&(shown.layer2D!=='none'||shown.layer25D!=='none'||shown.layer3D!=='none')){
   clock=Math.min(FRAME_MS,clock+playElapsed);
   if(clock>=FRAME_MS){const max=Number($('time').max),next=frameIndex>=max?0:frameIndex+1;
-   if(!prepared)warm();
+   if(prepared?.key!==key(snapshot(next)))warm();
    // Do not advance the timeline until the prepared next scene can be committed.
    if(prepared?.key===key(snapshot(next))&&(prepared.gpuReady||prepared.error)){$('time').value=next;update();}
   }
  }
 
  const blend=$('timeMode').value==='native'||frameIndex>=Number($('time').max)?0:Math.min(1,clock/FRAME_MS);
- if(now-lastReadout>=100){lastReadout=now;paintStamp(blend);if(busy)paintLoad();if(times.length&&times[frameIndex]!==undefined){const h=times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend,minutes=Math.round(h*60);$('hour').textContent=`+${String(Math.floor(minutes/60)).padStart(3,'0')}:${String(minutes%60).padStart(2,'0')} h`;$('validTime').textContent=busy?'Cargando plazo':blend>0&&blend<1?'Interpolado':'Original';}if(!busy&&shown){$('bufferStatus').textContent=prepared?.gpuReady?'Siguiente listo':prepared&&!prepared.error?(prepared.ready?'Preparando GPU…':'Precargando…'):'';}}
+ if(now-lastReadout>=100){lastReadout=now;paintStamp(blend);if(busy)paintLoad();if(times.length&&times[frameIndex]!==undefined){const h=times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend,minutes=Math.round(h*60);$('hour').textContent=`+${String(Math.floor(minutes/60)).padStart(3,'0')}:${String(minutes%60).padStart(2,'0')} h`;$('validTime').textContent=busy?'Cargando plazo':blend>0&&blend<1?'Interpolado':'Original';}if(!busy&&shown){$('bufferStatus').textContent=prepared?.gpuReady?'Siguiente listo':prepared&&!prepared.error?(prepared.ready?'Preparando GPU…':shown.layer3D==='wind'&&shown.windRepresentation==='tubes'?'Preparando tubos…':'Precargando…'):'';}}
  const draw2D=shown?.layer2D,draw3D=shown?.layer3D;
  // Preserve the 30 Hz simulation under normal load. At low FPS, two bounded
  // larger integrations recover elapsed visual time rather than slowing the wind.
