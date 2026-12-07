@@ -3,8 +3,8 @@ import {createPressureGuide} from './pressure_guide.js?v=123';
 import {createScene} from './scene.js?v=5';
 import {initTerrain} from './terrain.js?v=5';
 import {landMask} from './landmask.js?v=100';
-import {get} from './data.js?v=120';
-import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=124';
+import {get} from './data.js?v=137';
+import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=137';
 import {createTemperature} from './temperature.js?v=125';
 import {createMSLP} from './mslp.js?v=125';
 import {createRH} from './rh.js?v=125';
@@ -12,13 +12,13 @@ import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=1
 import {createPWAT,gradient as pwGradient} from './pwat.js?v=125';
 import {createTemperature3D} from './temperature3d.js?v=125';
 import {createTemperatureAdvection} from './temperature_advection.js?v=125';
-import {createOmega} from './omega.js?v=125';
-import {createWindTubes} from './wind_tubes.js?v=136';
+import {createOmega} from './omega.js?v=137';
+import {createWindTubes} from './wind_tubes.js?v=137';
 import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=125';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=115';
-import {createWind,LEVELS} from './wind.js?v=131';
+import {createWind,LEVELS} from './wind.js?v=137';
 async function start(){
 const $=id=>document.getElementById(id);
 $('togglePanel').onclick=()=>{const hidden=$('panel').classList.toggle('collapsed');$('togglePanel').setAttribute('aria-expanded',String(!hidden));};

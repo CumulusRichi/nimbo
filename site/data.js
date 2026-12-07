@@ -1,4 +1,4 @@
-import {cachedResponse,noteMetadata} from './preload.js?v=120';
+import {cachedResponse,noteMetadata} from './preload.js?v=137';
 // Shared byte-bounded caches, even when modules import with different version queries.
 const store=globalThis[Symbol.for('nimbo.data.v115')]??=( {metadata:new Map(),raw:new Map(),decoded:new Map(),pending:new Map(),dp:new Map(),rawBytes:0,decodedBytes:0,fetchMs:0,unzipMs:0,decodeMs:0,hits:0,misses:0} );
 const RAW_LIMIT=32*1024*1024,DECODE_LIMIT=48*1024*1024;

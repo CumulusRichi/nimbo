@@ -1,7 +1,29 @@
-data/
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Editores
+.vscode/
+.idea/
+*.swp
+*~
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Archivos temporales
+*.tmp
+*.log
+
+# Datos locales
+/data/
+/logs/
 
 # Productos meteorologicos
-site/assets/gfs/
-site/assets/ifs/
+/site/assets/gfs/
+/site/assets/ifs/
