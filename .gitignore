@@ -1,3 +1,7 @@
 data/
 __pycache__/
 *.pyc
+
+# Productos meteorologicos
+site/assets/gfs/
+site/assets/ifs/
