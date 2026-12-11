@@ -27,3 +27,4 @@ Thumbs.db
 # Productos meteorologicos
 /site/assets/gfs/
 /site/assets/ifs/
+/preview_nimbo.sh
