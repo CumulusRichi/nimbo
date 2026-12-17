@@ -17,7 +17,7 @@ export function createThermalMapControls(group,compact,mode,block,heightBlock,on
  </label>`).join('')}
  </div>
 
- 
+
  <label style="margin-top:10px">
   Contraste cromático
   <output id="thermalColorGainValue">100</output> %
