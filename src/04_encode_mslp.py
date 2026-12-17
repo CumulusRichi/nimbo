@@ -17,7 +17,7 @@ for pattern in ('ncep-gfs_*.nc','ecmwf-ifs_*.nc'):
         lat=np.asarray(ds['latitude'][:]); lon=np.asarray(ds['longitude'][:]); times=np.asarray(ds['time'][:]); iy=np.flatnonzero((lat>=-70)&(lat<=30)); ix=np.flatnonzero((lon>=-144)&(lon<=-6))
         assert np.allclose(lat[iy],np.linspace(-70,30,401)) and np.allclose(lon[ix],np.linspace(-144,-6,553))
         assert np.all(np.isfinite(times)) and np.all(np.diff(times)>0)
-        name='prmslmsl' if ds.model=='gfs' else 'presmsl'
+        name='presmsl'
         assert ds[name].units=='Pa',(name,ds[name].units)
         def read(n,t,k=None):return np.ma.asarray(ds[n][t,iy,ix] if k is None else ds[n][t,k,iy,ix],dtype=np.float32).filled(np.nan)
         field,shape,dx='mslp',[401,553],.25
