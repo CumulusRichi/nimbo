@@ -7,10 +7,10 @@ import {get} from './data.js?v=137';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=137';
 import {createTemperature} from './temperature.js?v=125';
 import {createMSLP} from './mslp.js?v=125';
-import {createRH} from './rh.js?v=139';
+import {createRH} from './rh.js?v=142';
 import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=125';
 import {createPWAT,gradient as pwGradient} from './pwat.js?v=125';
-import {createTemperature3D} from './temperature3d.js?v=139';
+import {createTemperature3D} from './temperature3d.js?v=146';
 import {createTemperatureAdvection} from './temperature_advection.js?v=139';
 import {createOmega} from './omega.js?v=137';
 import {createWindTubes} from './wind_tubes.js?v=137';
@@ -163,7 +163,7 @@ function syncNewIso(){
  const thermalIso=$('thermalRepresentation').value==='iso';
  $('thermalIsoControl').hidden=!thermalIso;
  $('thermalVolumeControl').hidden=thermalIso;
- $('rhThresholdLabel').textContent=$('rhRepresentation').value==='iso'?'Humedad de isosuperficie':'Umbral mínimo';
+ $('rhThresholdLabel').textContent=$('rhRepresentation').value==='iso'?'Humedad de isosuperficie':'Humedad mínima';
  $('advThresholdLabel').textContent=$('advRepresentation').value==='iso'?'Magnitud de isosuperficie':'Magnitud mínima';
  $('thermalIsoValue').value=$('thermalIso').value;
 }
@@ -212,5 +212,207 @@ renderer.setAnimationLoop(now=>{
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;fpsTime=now;frames=0;}
 });update();
 
+function syncVolumeBounds(prefix,changed){const a=$(prefix+"Bottom"),b=$(prefix+"Top");if(+a.value>=+b.value){if(changed===a)a.value=+b.value-0.5;else b.value=+a.value+0.5;}$(prefix+"BottomValue").value=a.value;$(prefix+"TopValue").value=b.value;}
+for(const prefix of ["rh","thermal"]){for(const suffix of ["Bottom","Top"]){const el=$(prefix+suffix);el.oninput=()=>syncVolumeBounds(prefix,el);}syncVolumeBounds(prefix);}
+function syncRHBounds(changed){const a=$("rhMin"),b=$("rhMax");if(+a.value>+b.value){if(changed===a)a.value=b.value;else b.value=a.value;}$("rhMinValue").value=a.value;$("rhMaxValue").value=b.value;}for(const id of ["rhMin","rhMax"])$(id).oninput=()=>syncRHBounds($(id));syncRHBounds();
+
+// Controles unificados de capas, isosuperficies y altura.
+(()=>{
+ const style=document.createElement('style');
+ style.textContent=`
+ .legacyVolumeControl{display:none!important}
+ #panel .volumeBand .dualRange input{pointer-events:auto}
+ #panel .volumeBand .dualSelected{
+  background:rgba(255,255,255,.25);
+  box-shadow:0 0 0 2px #eaf5ff;
+ }
+ #panel .rhBand .dualTrack{
+  background:linear-gradient(90deg,#b86b26,#e8d44d 50%,#19bfa6 80%,#6133e0);
+ }
+ #panel .heightBand .dualTrack{background:#34475b}
+ #panel .heightBand .dualSelected{
+  background:#77c8df;
+  box-shadow:none;
+ }
+ `;
+ document.head.appendChild(style);
+
+ const configs=[
+  {
+   prefix:'rh',group:'.rhOnly',
+   min:0,max:100,width:10,unit:'%',
+   initial:80,iso:80,title:'Humedad relativa'
+  },
+  {
+   prefix:'thermal',group:'[data-controls="temperature3d"]',
+   min:-90,max:50,width:10,unit:'°C',
+   initial:-10,iso:0,title:'Temperatura'
+  }
+ ];
+
+ for(const cfg of configs){
+  const p=cfg.prefix;
+  const group=document.querySelector(cfg.group);
+  const mode=$(p+'Representation');
+  const compact=group.querySelector('.compactControls');
+
+  // Recuperar el selector de representación.
+  mode.closest('label').hidden=false;
+  mode.options[0].textContent='Capa';
+  mode.options[1].textContent='Isosuperficie';
+  mode.add(new Option('Completo','full'));
+  mode.value='volume';
+
+  // Ocultar los controles antiguos sin romper sus referencias.
+  if(p==='rh'){
+   $('rhMin').closest('label').classList.add('legacyVolumeControl');
+   $('rhMax').closest('label').classList.add('legacyVolumeControl');
+  }else{
+   $('thermalVolumeControl').classList.add('legacyVolumeControl');
+   $('thermalIsoControl').classList.add('legacyVolumeControl');
+  }
+
+  // Una barra meteorológica para ambas modalidades.
+  const block=document.createElement('div');
+  block.className='threshold3d thermalThreshold volumeBand '+(p==='rh'?'rhBand':'');
+  block.innerHTML=`
+   <span>${cfg.title}</span>
+   <span class="thresholdValue"><output></output></span>
+   <div class="dualRange">
+    <div class="dualTrack"></div>
+    <div class="dualSelected"></div>
+    <input type="range" aria-label="${cfg.title}">
+   </div>
+   <small class="dualEnds">
+    <span>${cfg.min} ${cfg.unit}</span>
+    <span>${cfg.max} ${cfg.unit}</span>
+   </small>`;
+
+  group.insertBefore(block,compact);
+
+  const slider=block.querySelector('input');
+  const band=block.querySelector('.dualSelected');
+  const out=block.querySelector('output');
+
+  let layerValue=cfg.initial;
+  let isoValue=cfg.iso;
+  const span=cfg.max-cfg.min;
+
+  function applyScalar(){
+   if(mode.value==="full"){$(p+"Min").value=cfg.min;$(p+"Max").value=cfg.max;return;}
+   const iso=mode.value==='iso';
+
+   if(iso){
+    const v=Number(slider.value);
+    isoValue=v;
+    band.hidden=true;
+    out.value=`${v} ${cfg.unit}`;
+
+    if(p==='rh'){
+     $('rhMax').value=100;
+     $('rhMin').value=v;
+    }else{
+     $('thermalIso').value=v;
+    }
+   }else{
+    const lo=Number(slider.value)-cfg.width/2;
+    const hi=lo+cfg.width;
+
+    layerValue=lo;
+    band.hidden=false;
+    band.style.left=(lo-cfg.min)/span*100+'%';
+    band.style.right=(cfg.max-hi)/span*100+'%';
+
+    out.value=`${lo} a ${hi} ${cfg.unit}`;
+
+    $(p+'Min').value=lo;
+    $(p+'Max').value=hi;
+   }
+
+   slider.setAttribute('aria-valuetext',out.value);
+  }
+
+  function configureScalar(){
+   block.hidden=mode.value==="full";
+   block.hidden=mode.value==="full";
+   const iso=mode.value==='iso';
+   const half=cfg.width/2;
+
+   slider.min=iso?cfg.min:cfg.min+half;
+   slider.max=iso?cfg.max:cfg.max-half;
+   slider.step=iso?1:cfg.width;
+   slider.value=iso?isoValue:layerValue+half;
+
+   const inset=iso?0:half/span*100;
+   slider.style.left=inset+'%';
+   slider.style.width=(100-2*inset)+'%';
+
+   applyScalar();
+  }
+
+  slider.oninput=applyScalar;
+  mode.addEventListener('change',configureScalar);
+  configureScalar();
+
+  // Una única barra de altura con dos indicadores.
+  const bottom=$(p+'Bottom');
+  const top=$(p+'Top');
+
+  bottom.closest('label').hidden=true;
+  top.closest('label').hidden=true;
+
+  const heightBlock=document.createElement('div');
+  heightBlock.className='threshold3d thermalThreshold heightBand';
+  heightBlock.innerHTML=`
+   <span>Intervalo vertical</span>
+   <span class="thresholdValue"><output>0 a 22 km</output></span>
+   <div class="dualRange">
+    <div class="dualTrack"></div>
+    <div class="dualSelected"></div>
+   </div>
+   <small class="dualEnds">
+    <span>0 km</span><span>22 km</span>
+   </small>`;
+
+  group.insertBefore(heightBlock,compact);
+
+  const heightTrack=heightBlock.querySelector('.dualRange');
+  const heightSelected=heightBlock.querySelector('.dualSelected');
+  const heightOut=heightBlock.querySelector('output');
+
+  bottom.min=top.min=0;
+  bottom.max=top.max=22;
+  bottom.step=top.step=0.5;
+
+  bottom.value=0;
+  top.value=22;
+
+  bottom.setAttribute('aria-label','Altura mínima');
+  top.setAttribute('aria-label','Altura máxima');
+
+  heightTrack.append(bottom,top);
+
+  function updateHeight(changed){
+   syncVolumeBounds(p,changed);
+
+   const lo=Number(bottom.value);
+   const hi=Number(top.value);
+
+   heightSelected.style.left=lo/22*100+'%';
+   heightSelected.style.right=(22-hi)/22*100+'%';
+   heightOut.value=`${lo} a ${hi} km`;
+
+   bottom.setAttribute('aria-valuetext',lo+' km');
+   top.setAttribute('aria-valuetext',hi+' km');
+  }
+
+  bottom.oninput=()=>updateHeight(bottom);
+  top.oninput=()=>updateHeight(top);
+  updateHeight();
+ }
+
+ syncNewIso();
+ ui();
+})();
 }
 start().catch(e=>{document.getElementById("mapLoading").hidden=true;document.getElementById("error").textContent=e.message;document.getElementById("status").textContent="No se pudo iniciar NIMBO";console.error(e);});
