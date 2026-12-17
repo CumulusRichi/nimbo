@@ -18,7 +18,7 @@ export async function forecastPlan(c,get,signal){
  else if(c.layer2D!=='none')await scalar(c.layer2D+'/');
  if(c.layer25D&&c.layer25D!=='none')await scalar(c.layer25D+'/');
  if(c.layer3D==='wind'&&c.levels.length){const m=await meta('wind/',71);if(!Array.isArray(m.frames)||m.frames.length!==m.times.length)throw Error('Plazos de viento incompatibles');const levels=new Set(c.levels.map(String));if(c.mode==='3d'&&c.levels.some(l=>l!=='10m'))for(const l of m.levels)levels.add(String(l));products.push({m,urls:i=>[...levels].map(l=>root+'wind/'+(l==='10m'?'surface/':'pressure/'+l+'_')+m.frames[i]+'?v=71')});}
- else if(c.layer3D==='temperature3d')await scalar('temperature_volume/');
+ else if(c.layer3D==='temperature3d'){await scalar('temperature_volume/');if(c.thermalMap){const m=await meta('wind/',71);products.push({m,urls:i=>c.thermalLevels.map(l=>root+'wind/pressure/'+l+'_'+m.frames[i]+'?v=71')});}}
  else if(c.layer3D==='omega'){const m=await meta('wind/',71);if(!Array.isArray(m.frames)||m.frames.length!==m.times.length)throw Error('Plazos de viento incompatibles');products.push({m,urls:i=>m.levels.map(l=>root+'wind/pressure/'+l+'_'+m.frames[i]+'?v=71')});}
  else if(c.layer3D!=='none'&&c.layer3D!=='wind')await scalar(c.layer3D+'/');
  if(!products.length)throw Error('Selecciona al menos una capa o nivel');

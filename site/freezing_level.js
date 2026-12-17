@@ -1,5 +1,5 @@
 import {scalarLoader} from './data.js?v=115';
-import {contours,lineLayer,contourLabels} from './contours.js?v=115';
+import {contours,lineLayer,contourLabels} from './contours.js?v=151';
 export function createFreezingLevel(T,get,scene){const load=scalarLoader(get,'freezing_level',[201,277]);let o=null,last=-Infinity;const lines=lineLayer(T,scene),labels=contourLabels(T,scene,v=>(v/1000).toFixed(1)+' km');
  function show(p){
   if(!p){lines.clear();labels.hide();if(o){scene.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.material.dispose();o=null;}return;}
