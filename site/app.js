@@ -3,7 +3,7 @@ import {createThermalMapControls} from './temperature_pressure_ui.js?v=152';
 import * as THREE from 'three';
 import {createPressureGuide} from './pressure_guide.js?v=123';
 import {createScene} from './scene.js?v=5';
-import {initTerrain} from './terrain.js?v=5';
+import {initTerrain} from './terrain.js?v=162';
 import {landMask} from './landmask.js?v=100';
 import {get} from './data.js?v=137';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=150';
@@ -23,6 +23,16 @@ import {layoutContourLabels} from './contours.js?v=151';
 import {createWind,LEVELS} from './wind.js?v=137';
 async function start(){
 const $=id=>document.getElementById(id);
+let starting=true;
+function startupProgress(value,text){
+    if(!starting)return;
+    $('startupProgress').value=value;
+    $('startupPercent').textContent=value+' %';
+    $('startupText').textContent=text;
+}
+const yieldUI=()=>new Promise(resolve=>setTimeout(resolve,30));
+startupProgress(5,'Inicializando entorno gráfico');
+await yieldUI();
 $('togglePanel').onclick=()=>{const hidden=$('panel').classList.toggle('collapsed');$('togglePanel').setAttribute('aria-expanded',String(!hidden));};
 for(const b of document.querySelectorAll('[data-model]'))b.onclick=()=>{for(const x of document.querySelectorAll('[data-model]'))x.setAttribute('aria-pressed',String(x===b));$('model').value=b.dataset.model;$('model').dispatchEvent(new Event('change'));};
 for(const [attr,id] of [['mode','windMode'],['terrain','terrain']]){
@@ -47,8 +57,11 @@ for(const [margin,color,opacity] of [[.08,0x7c95a7,.85],[.65,0x324b60,.70]]){
 }
 
 const viewport=new THREE.Vector2();if(matchMedia("(max-width: 700px)").matches)renderer.setPixelRatio(1);
-initTerrain($,scene,floor,W,H,get);
 initTheme(THREE,scene);
+await yieldUI();
+await initTerrain($,scene,floor,W,H,get,startupProgress);
+startupProgress(76,'Preparando entorno meteorológico');
+await yieldUI();
 const mask=await landMask(THREE);
 const temperature=createTemperature(THREE,get,scene,floor,mask),pressure=createMSLP(THREE,get,scene,floor,mask),humidity=createRH(THREE,get,scene),wind=createWind({get,scene,renderer,camera,viewport,$});
 const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask)};
@@ -121,7 +134,7 @@ function paintLoad(){const j=loadingJob,active=busy;$('player').setAttribute('ar
 // One look-ahead only. Compressed preloading is unchanged; this queue stages GPU textures.
 function clearWarm(){for(const mod of [temperature,pressure,humidity,...Object.values(extra2D),...Object.values(extra25D),...Object.values(extra3D),windTubes,wind])mod.clearWarm?.();}
 function warm(){
- if(preloadTask||!shown||busy||document.hidden||shown.layer2D==='none'&&shown.layer25D==='none'&&shown.layer3D==='none')return;
+ if(starting||preloadTask||!shown||busy||document.hidden||shown.layer2D==='none'&&shown.layer25D==='none'&&shown.layer3D==='none')return;
  const max=Number($('time').max),c=snapshot(shown.t>=max?0:shown.t+1);
  if(key({...c,t:shown.t})!==key(shown))return;if(prepared?.key===key(c))return;
  clearWarm();const job=prepared=prepare(c);job.gpuReady=false;job.tasks=null;
@@ -204,6 +217,7 @@ for(const id of ['baseOpacity'])$(id).oninput=()=>{$(id+'Value').value=$(id).val
 $('tempSmooth').oninput=()=>{$('tempSmoothValue').value=$('tempSmooth').value;};
 function resize(){const v=$('view');renderer.setSize(v.clientWidth,v.clientHeight,false);viewport.set(v.clientWidth,v.clientHeight);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe($('view'));resize();
 renderer.setAnimationLoop(now=>{
+ if(document.hidden||starting)return;
  const current=performance.now(),elapsed=Math.max(0,Math.min(.12,(current-last)/1000)),playElapsed=Math.max(0,current-playLast);last=playLast=current;
  if(playing&&!busy&&!document.hidden&&shown&&(shown.layer2D!=='none'||shown.layer25D!=='none'||shown.layer3D!=='none')){
   clock=Math.min(FRAME_MS,clock+playElapsed);
@@ -222,9 +236,27 @@ renderer.setAnimationLoop(now=>{
  if(draw3D==='wind'&&shown?.windRepresentation!=='tubes'){acc=Math.min(acc+elapsed,.12);const steps=Math.min(2,Math.floor((acc+1e-9)/STEP));if(steps){const dt=steps===2&&acc>STEP*2.5?acc/steps:STEP;for(let i=0;i<steps;i++)wind.step(blend,dt);acc=Math.max(0,acc-steps*dt);}}else acc=0;
  if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);module3D(shown)?.draw(blend);
  controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);renderer.render(scene,camera);advanceWarm();
- if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():wind.diagnostics();if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
+ if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;fpsTime=now;frames=0;}
-});update();
+});
+startupProgress(82,'Cargando campos meteorológicos iniciales');
+await yieldUI();
+await update();
+
+if(!shown)throw Error('No se pudieron preparar los campos iniciales');
+
+startupProgress(92,'Preparando recursos gráficos');
+await yieldUI();
+await renderer.compileAsync(scene,camera);
+
+startupProgress(100,'Escena preparada');
+await yieldUI();
+
+starting=false;
+last=playLast=performance.now();
+$('startupLoading').remove();
+
+setTimeout(warm,1500);
 
 function syncVolumeBounds(prefix,changed){const a=$(prefix+"Bottom"),b=$(prefix+"Top");if(+a.value>=+b.value){if(changed===a)a.value=+b.value-0.5;else b.value=+a.value+0.5;}$(prefix+"BottomValue").value=a.value;$(prefix+"TopValue").value=b.value;}
 for(const prefix of ["rh","thermal"]){for(const suffix of ["Bottom","Top"]){const el=$(prefix+suffix);el.oninput=()=>syncVolumeBounds(prefix,el);}syncVolumeBounds(prefix);}
@@ -432,4 +464,4 @@ function syncRHBounds(changed){const a=$("rhMin"),b=$("rhMax");if(+a.value>+b.va
  ui();
 })();
 }
-start().catch(e=>{document.getElementById("mapLoading").hidden=true;document.getElementById("error").textContent=e.message;document.getElementById("status").textContent="No se pudo iniciar NIMBO";console.error(e);});
+start().catch(e=>{document.getElementById("startupLoading")?.remove();document.getElementById("mapLoading").hidden=true;document.getElementById("error").textContent=e.message;document.getElementById("status").textContent="No se pudo iniciar NIMBO";console.error(e);});
