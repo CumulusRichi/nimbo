@@ -21,8 +21,13 @@ import {createVorticity} from './vorticity.js?v=125';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=151';
 import {createWind,LEVELS} from './wind.js?v=137';
+import {createGeography} from './geography.js?v=165';
 async function start(){
 const $=id=>document.getElementById(id);
+$('tempContours').checked=false;
+$('regionalCapitals').checked=false;
+$('borders').checked=true;
+
 let starting=true;
 function startupProgress(value,text){
     if(!starting)return;
@@ -49,6 +54,8 @@ $('windMode').addEventListener('change',()=>{$('badge').textContent=$('windMode'
 const W=138,H=100,X=lon=>lon+75,Z=lat=>-20-lat,STEP=1/30;
 for(const level of LEVELS){const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.className='level';box.value=level;box.checked=level==='925';label.append(box,level==='10m'?'10 m':level);$('levels').append(label);}
 const {scene,renderer,camera,controls,floor}=createScene($,W,H,X,Z);
+const geography=createGeography($,scene,camera,renderer,floor,get);
+
 // Static double outline outside the domain; no additional textures or animation.
 for(const [margin,color,opacity] of [[.08,0x7c95a7,.85],[.65,0x324b60,.70]]){
  const x=W/2+margin,z=H/2+margin;
@@ -235,7 +242,7 @@ renderer.setAnimationLoop(now=>{
  // larger integrations recover elapsed visual time rather than slowing the wind.
  if(draw3D==='wind'&&shown?.windRepresentation!=='tubes'){acc=Math.min(acc+elapsed,.12);const steps=Math.min(2,Math.floor((acc+1e-9)/STEP));if(steps){const dt=steps===2&&acc>STEP*2.5?acc/steps:STEP;for(let i=0;i<steps;i++)wind.step(blend,dt);acc=Math.max(0,acc-steps*dt);}}else acc=0;
  if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);module3D(shown)?.draw(blend);
- controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);renderer.render(scene,camera);advanceWarm();
+ controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);renderer.render(scene,camera);geography.update(now);advanceWarm();
  if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;fpsTime=now;frames=0;}
 });
