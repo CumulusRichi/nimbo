@@ -2,26 +2,26 @@ import {initTheme} from './theme.js?v=158';
 import {createThermalMapControls} from './temperature_pressure_ui.js?v=152';
 import * as THREE from 'three';
 import {createPressureGuide} from './pressure_guide.js?v=123';
-import {createScene} from './scene.js?v=5';
-import {initTerrain} from './terrain.js?v=162';
+import {createScene} from './scene.js?v=167';
+import {initTerrain} from './terrain.js?v=167';
 import {landMask} from './landmask.js?v=100';
 import {get} from './data.js?v=137';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=150';
-import {createTemperature} from './temperature.js?v=161';
-import {createMSLP} from './mslp.js?v=159';
+import {createTemperature} from './temperature.js?v=167';
+import {createMSLP} from './mslp.js?v=167';
 import {createRH} from './rh.js?v=142';
-import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=125';
-import {createPWAT,gradient as pwGradient} from './pwat.js?v=125';
-import {createTemperature3D} from './temperature3d.js?v=152';
-import {createTemperatureAdvection} from './temperature_advection.js?v=139';
-import {createOmega} from './omega.js?v=157';
+import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=167';
+import {createPWAT,gradient as pwGradient} from './pwat.js?v=167';
+import {createTemperature3D} from './temperature3d.js?v=167';
+import {createTemperatureAdvection} from './temperature_advection.js?v=167';
+import {createOmega} from './omega.js?v=167';
 import {createWindTubes} from './wind_tubes.js?v=137';
 import {createCloudCover} from './cloud_cover.js?v=125';
-import {createVorticity} from './vorticity.js?v=125';
+import {createVorticity} from './vorticity.js?v=167';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=151';
 import {createWind,LEVELS} from './wind.js?v=137';
-import {createGeography} from './geography.js?v=165';
+import {createGeography,createBorders} from './geography.js?v=167';
 async function start(){
 const $=id=>document.getElementById(id);
 $('tempContours').checked=false;
@@ -70,6 +70,8 @@ await initTerrain($,scene,floor,W,H,get,startupProgress);
 startupProgress(76,'Preparando entorno meteorológico');
 await yieldUI();
 const mask=await landMask(THREE);
+const borders=createBorders($,scene,floor,mask);
+borders.update(true);
 const temperature=createTemperature(THREE,get,scene,floor,mask),pressure=createMSLP(THREE,get,scene,floor,mask),humidity=createRH(THREE,get,scene),wind=createWind({get,scene,renderer,camera,viewport,$});
 const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask)};
 const extra25D={freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor)};
@@ -82,6 +84,8 @@ function setLegend(kind,title,ticks,note=''){const layer2D=kind==='layer2D',laye
 let previous2D=null,previous25D=null,previous3D=null,shown=null,prepared=null,shownInit=null;
 let generation=0,busy=false,playing=false,frameIndex=0,clock=0,times=[],last=performance.now(),acc=0,frames=0,fpsTime=last;
 let playLast=performance.now();
+const volumeQualities=[48,64,96,128];
+let volumeQuality=3,volumeKey='',slowSamples=0,fastSamples=0;
 const FRAME_MS=1600;let lastDiag=0,lastLabels=0,lastReadout=0,seekTimer;
 function parseInit(value){
  if(typeof value!=='string'||!value.trim())return null;
@@ -241,10 +245,32 @@ renderer.setAnimationLoop(now=>{
  // Preserve the 30 Hz simulation under normal load. At low FPS, two bounded
  // larger integrations recover elapsed visual time rather than slowing the wind.
  if(draw3D==='wind'&&shown?.windRepresentation!=='tubes'){acc=Math.min(acc+elapsed,.12);const steps=Math.min(2,Math.floor((acc+1e-9)/STEP));if(steps){const dt=steps===2&&acc>STEP*2.5?acc/steps:STEP;for(let i=0;i<steps;i++)wind.step(blend,dt);acc=Math.max(0,acc-steps*dt);}}else acc=0;
- if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);module3D(shown)?.draw(blend);
- controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);renderer.render(scene,camera);geography.update(now);advanceWarm();
+ if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);const adaptive=draw3D==='omega'||
+    (draw3D==='vorticity'&&$('vortRepresentation').value==='volume')||
+    (draw3D==='temperature_advection'&&$('advRepresentation').value==='volume');
+const nextKey=adaptive?draw3D:'';
+if(nextKey!==volumeKey){
+    volumeKey=nextKey;
+    volumeQuality=3;
+    slowSamples=fastSamples=0;
+}
+module3D(shown)?.draw(blend,adaptive?volumeQualities[volumeQuality]:128);
+ controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);borders.update(!!draw2D&&draw2D!=='none');renderer.render(scene,camera);geography.update(now);advanceWarm();
  if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
- frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;fpsTime=now;frames=0;}
+ frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;const measuredFPS=frames*1000/(now-fpsTime);
+    if(volumeKey&&!busy&&!preloadTask){
+        slowSamples=measuredFPS<28?slowSamples+1:0;
+        fastSamples=measuredFPS>48?fastSamples+1:0;
+        if(slowSamples>=2&&volumeQuality>0){
+            volumeQuality--;
+            slowSamples=0;
+        }
+        if(fastSamples>=3&&volumeQuality<3){
+            volumeQuality++;
+            fastSamples=0;
+        }
+    }else slowSamples=fastSamples=0;
+    fpsTime=now;frames=0;}
 });
 startupProgress(82,'Cargando campos meteorológicos iniciales');
 await yieldUI();

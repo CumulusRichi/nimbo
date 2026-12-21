@@ -13,6 +13,15 @@ export function initTerrain($,scene,floor,W,H,get,progress=()=>{}){
     let terrainHeights=null;
     let terrainToken=0;
     let terrainScale=NaN;
+    let requestedMode='010deg';
+
+    function syncTerrainMode(mode){
+        requestedMode=mode;
+        $('terrain').value=mode;
+        document.querySelectorAll('[data-terrain]').forEach(b=>{
+            b.setAttribute('aria-pressed',String(b.dataset.terrain===mode));
+        });
+    }
 
     function clearTerrain(){
         if(terrainMesh){
@@ -81,6 +90,7 @@ export function initTerrain($,scene,floor,W,H,get,progress=()=>{}){
     async function updateTerrain(){
         const token=++terrainToken;
         const mode=$('terrain').value;
+        syncTerrainMode(mode);
 
         clearTerrain();
         $('terrainStatus').textContent='';
@@ -153,7 +163,7 @@ export function initTerrain($,scene,floor,W,H,get,progress=()=>{}){
                 })
             );
 
-            terrainHeights=r.heights;
+            terrainMesh.userData.isTerrain=true; terrainHeights=r.heights;
             terrainScale=scale;
 
             scaleTerrain();
@@ -168,6 +178,7 @@ export function initTerrain($,scene,floor,W,H,get,progress=()=>{}){
                 clearTerrain();
                 $('terrainStatus').textContent=
                     'Relieve no disponible: '+e.message;
+                syncTerrainMode('off');
             }
         }
     }
@@ -175,5 +186,9 @@ export function initTerrain($,scene,floor,W,H,get,progress=()=>{}){
     $('terrain').onchange=updateTerrain;
     $('height').addEventListener('change',scaleTerrain);
 
+    syncTerrainMode('010deg');
+    window.addEventListener('pageshow',()=>{
+        setTimeout(()=>syncTerrainMode(requestedMode),0);
+    });
     return updateTerrain();
 }

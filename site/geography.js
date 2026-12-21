@@ -319,3 +319,108 @@ export function createGeography($,scene,camera,renderer,floor,get){
 
     return {update};
 }
+
+
+export function createBorders($,scene,floor,mask){
+    const {data,width,height}=mask.image;
+    const edges=[];
+    for(let i=0;i<width*height;i++){
+        if(data[2*i+1])edges.push(i);
+    }
+
+    const material=new THREE.ShaderMaterial({
+        uniforms:{mask:{value:mask},hasField:{value:0}},
+        vertexShader:`varying vec2 uv0;
+        void main(){
+            uv0=uv;
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+        fragmentShader:`varying vec2 uv0;
+        uniform sampler2D mask;
+        uniform float hasField;
+        void main(){
+            float edge=texture2D(mask,clamp(uv0,0.,1.)).g;
+            if(edge<=0.)discard;
+            vec3 c=mix(vec3(.76,.82,.85),vec3(.12,.17,.22),hasField);
+            gl_FragColor=vec4(c,edge*.85);
+        }`,
+        transparent:true,depthWrite:false,depthTest:true,
+        polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
+        side:THREE.DoubleSide
+    });
+
+    let source=null,mesh=null,ids=[],version=-1;
+
+    function refresh(){
+        const a=source.geometry.attributes.position;
+        const b=mesh.geometry.attributes.position;
+        ids.forEach((id,i)=>b.setXYZ(i,a.getX(id),a.getY(id),a.getZ(id)));
+        b.needsUpdate=true;
+        mesh.geometry.computeBoundingSphere();
+        version=a.version;
+    }
+
+    function rebuild(next){
+        if(mesh){
+            mesh.removeFromParent();
+            mesh.geometry.dispose();
+        }
+        source=next;
+        const g=source.geometry;
+        const ws=g.parameters.widthSegments;
+        const hs=g.parameters.heightSegments;
+        const cells=new Set();
+
+        for(const pixel of edges){
+            const x=pixel%width,y=Math.floor(pixel/width);
+            const x0=Math.max(0,Math.floor(x/width*ws)-1);
+            const x1=Math.min(ws-1,Math.floor((x+1)/width*ws)+1);
+            const y0=Math.max(0,Math.floor((1-(y+1)/height)*hs)-1);
+            const y1=Math.min(hs-1,Math.floor((1-y/height)*hs)+1);
+            for(let j=y0;j<=y1;j++)
+                for(let i=x0;i<=x1;i++)cells.add(j*ws+i);
+        }
+
+        ids=[];
+        const map=new Map(),uv=[],indices=[];
+        for(const cell of cells)for(let k=0;k<6;k++){
+            const original=g.index.getX(cell*6+k);
+            if(!map.has(original)){
+                map.set(original,ids.length);
+                ids.push(original);
+                uv.push(g.attributes.uv.getX(original),g.attributes.uv.getY(original));
+            }
+            indices.push(map.get(original));
+        }
+
+        const geometry=new THREE.BufferGeometry();
+        geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(ids.length*3),3));
+        geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        geometry.setIndex(indices);
+
+        mesh=new THREE.Mesh(geometry,material);
+        mesh.renderOrder=2;
+        source.add(mesh);
+        refresh();
+    }
+
+    return {
+        update(hasField){
+            const next=scene.children.find(o=>o.userData.isTerrain)||floor;
+            if(!$('borders').checked){
+                if(mesh&&source!==next){
+                    mesh.removeFromParent();
+                    mesh.geometry.dispose();
+                    mesh=null;
+                    source=null;
+                    ids=[];
+                }else if(mesh)mesh.visible=false;
+                return;
+            }
+            if(source!==next)rebuild(next);
+            else if(source.geometry.attributes.position.version!==version)refresh();
+            mesh.visible=true;
+            material.uniforms.hasField.value=hasField?1:0;
+        }
+    };
+}
