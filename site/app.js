@@ -9,19 +9,20 @@ import {get} from './data.js?v=137';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=150';
 import {createTemperature} from './temperature.js?v=167';
 import {createMSLP} from './mslp.js?v=167';
-import {createRH} from './rh.js?v=168';
+import {createRH} from './rh.js?v=170';
 import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=167';
 import {createPWAT,gradient as pwGradient} from './pwat.js?v=167';
-import {createTemperature3D} from './temperature3d.js?v=168';
-import {createTemperatureAdvection} from './temperature_advection.js?v=168';
-import {createOmega} from './omega.js?v=168';
-import {createWindTubes} from './wind_tubes.js?v=137';
+import {createTemperature3D} from './temperature3d.js?v=170';
+import {createTemperatureAdvection} from './temperature_advection.js?v=170';
+import {createOmega} from './omega.js?v=170';
+import {createWindTubes} from './wind_tubes.js?v=170';
 import {createCloudCover} from './cloud_cover.js?v=125';
-import {createVorticity} from './vorticity.js?v=169';
+import {createVorticity} from './vorticity.js?v=170';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=151';
 import {createWind,LEVELS} from './wind.js?v=137';
 import {createGeography,createBorders} from './geography.js?v=167';
+import {createVolumeRenderer} from './volume_resolution.js?v=170';
 async function start(){
 const $=id=>document.getElementById(id);
 $('tempContours').checked=false;
@@ -55,6 +56,7 @@ $('windMode').addEventListener('change',()=>{$('badge').textContent=$('windMode'
 const W=138,H=100,X=lon=>lon+75,Z=lat=>-20-lat,STEP=1/30;
 for(const level of LEVELS){const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.className='level';box.value=level;box.checked=level==='925';label.append(box,level==='10m'?'10 m':level);$('levels').append(label);}
 const {scene,renderer,camera,controls,floor}=createScene($,W,H,X,Z);
+const volumeRenderer=createVolumeRenderer(THREE,renderer,scene,camera);
 const geography=createGeography($,scene,camera,renderer,floor,get);
 
 // Static double outline outside the domain; no additional textures or animation.
@@ -85,7 +87,7 @@ function setLegend(kind,title,ticks,note=''){const layer2D=kind==='layer2D',laye
 let previous2D=null,previous25D=null,previous3D=null,shown=null,prepared=null,shownInit=null;
 let generation=0,busy=false,playing=false,frameIndex=0,clock=0,times=[],last=performance.now(),acc=0,frames=0,fpsTime=last;
 let playLast=performance.now();
-const volumeQualities=[48,64,96,128];
+const volumeQualities=[48,64,96,128],volumeScales=[.6,.75,.85,1],lightStrides=[8,6,4,4];
 let volumeQuality=3,volumeKey='',slowSamples=0,fastSamples=0,lastMaximum=false;
 const FRAME_MS=1600;let lastDiag=0,lastLabels=0,lastReadout=0,seekTimer;
 function parseInit(value){
@@ -187,11 +189,11 @@ function ui(){syncWindRepresentation();for(const x of document.querySelectorAll(
     (Number($('thermalColorGain')?.value||100)!==100?
      'Contraste común · extremos saturados':
      'Mapa isobárico · altura geopotencial'):
-    'Volumen · altura geopotencial'));}if(layer3D==='temperature_advection'||layer3D==='omega'){const isOmega=layer3D==='omega';$('legend').style.background=isOmega?'linear-gradient(90deg,#00877c,#22cfb5 25%,#b2f4e3 37.5%,#e5e7eb 50%,#f8e4b0 62.5%,#eeb34b 75%,#c77a13)':'linear-gradient(90deg,#2126ab,#91d6fa,#a1aab3,#fdd378,#ba1930)';const v=isOmega?0.5:3;setLegend('atmos',isOmega?'Omega · Pa/s':'Advección horizontal de temperatura · °C/h',['−'+v,'−'+v/2,'0','+'+v/2,'+'+v],isOmega?'Turquesa: ascenso · Ámbar: descenso':($('advRepresentation').value==='iso'?'Isosuperficies ± umbral · ':'Volumen · ')+'Azul: fría · Naranja/rojo: cálida');}$('badge').textContent=extra3D[layer3D]?({'temperature3d':$('thermalRepresentation').value==='map'?'Mapa térmico isobárico':'Temperatura volumétrica','temperature_advection':'Advección térmica','omega':'Omega · movimiento en presión','vorticity':'Vorticidad relativa','freezing_level':'Altura de congelación'}[layer3D]):layer3D==='rh'?($('rhRepresentation').value==='iso'?'Isosuperficie de humedad relativa':'Humedad relativa volumétrica'):layer3D==='wind'?'Viento · alturas geopotenciales':'Capa layer2D';if(layer3D==='wind'&&$('windRepresentation').value==='tubes'){const c=$('tubeColor').value,m=+$('tubeColorMax').value,ticks=['−'+m,'−'+m/2,'0','+'+m/2,'+'+m];if(c==='omega'){$('legend').style.background='linear-gradient(90deg,#00877c,#22cfb5 25%,#b2f4e3 37.5%,#e5e7eb 50%,#f8e4b0 62.5%,#eeb34b 75%,#c77a13)';setLegend('atmos','Omega · Pa/s',ticks,'Tubos U,V,ω · colores saturados en extremos');}else if(c==='vort'){$('legend').style.background='linear-gradient(90deg,#35258f,#535bc8 25%,#9aacef 37.5%,#e5e7eb 50%,#efa9b6 62.5%,#d83a59 75%,#990d38)';setLegend('atmos','Vorticidad · 10⁻⁵ s⁻¹',ticks,'Gris: diagnóstico no disponible · extremos saturados');}else setLegend('atmos','Rapidez del viento · m/s',['0',String(m/3),String(2*m/3),m+'+'],'Tubos U,V,ω');$('badge').textContent='Líneas de corriente instantáneas U,V,ω · filtro de recorrido';}syncIsobarGuide();}
+    'Volumen · altura geopotencial'));}if(layer3D==='temperature_advection'||layer3D==='omega'){const isOmega=layer3D==='omega';$('legend').style.background=isOmega?'linear-gradient(90deg,#00877c,#22cfb5 25%,#b2f4e3 37.5%,#e5e7eb 50%,#f8e4b0 62.5%,#eeb34b 75%,#c77a13)':'linear-gradient(90deg,#2126ab,#91d6fa,#a1aab3,#fdd378,#ba1930)';const v=isOmega?0.5:3;setLegend('atmos',isOmega?'Omega · Pa/s':'Advección horizontal de temperatura · °C/h',['−'+v,'−'+v/2,'0','+'+v/2,'+'+v],isOmega?'Turquesa: ascenso · Ámbar: descenso':($('advRepresentation').value==='iso'?'Isosuperficies ± umbral · ':'Volumen · ')+'Azul: fría · Naranja/rojo: cálida');}$('badge').textContent=extra3D[layer3D]?({'temperature3d':$('thermalRepresentation').value==='map'?'Mapa térmico isobárico':'Temperatura volumétrica','temperature_advection':'Advección térmica','omega':'Omega · movimiento en presión','vorticity':'Vorticidad relativa','freezing_level':'Altura de congelación'}[layer3D]):layer3D==='rh'?($('rhRepresentation').value==='iso'?'Isosuperficie de humedad relativa':'Humedad relativa volumétrica'):layer3D==='wind'?'Viento · alturas geopotenciales':'Capa layer2D';if(layer3D==='wind'&&$('windRepresentation').value==='tubes'){const c=$('tubeColor').value,m=+$('tubeColorMax').value,ticks=['−'+m,'−'+m/2,'0','+'+m/2,'+'+m];if(c==='omega'){$('legend').style.background='linear-gradient(90deg,#00877c,#22cfb5 25%,#b2f4e3 37.5%,#e5e7eb 50%,#f8e4b0 62.5%,#eeb34b 75%,#c77a13)';setLegend('atmos','Omega · Pa/s',ticks,'Tubos U,V,ω · colores saturados en extremos');}else if(c==='vort'){$('legend').style.background='linear-gradient(90deg,#35258f,#535bc8 25%,#9aacef 37.5%,#e5e7eb 50%,#efa9b6 62.5%,#d83a59 75%,#990d38)';setLegend('atmos','Vorticidad · 10⁻⁵ s⁻¹',ticks,'Gris: diagnóstico no disponible · extremos saturados');}else if(c==='div'){$('legend').style.background='linear-gradient(90deg,#2166ac,#67a9cf,#e5e7eb,#ef8a62,#b2182b)';setLegend('atmos','Divergencia horizontal · 10⁻⁵ s⁻¹',ticks,'Azul: convergencia · Rojo: divergencia · Gris: sin diagnóstico');}else setLegend('atmos','Rapidez del viento · m/s',['0',String(m/3),String(2*m/3),m+'+'],'Tubos U,V,ω');$('badge').textContent='Líneas de corriente instantáneas U,V,ω · filtro de recorrido';}syncIsobarGuide();}
 for(const [attr,selected,set] of [['layer2d',()=>layer2D,v=>layer2D=v],['layer25d',()=>layer25D,v=>layer25D=v],['layer3d',()=>layer3D,v=>layer3D=v]])for(const b of document.querySelectorAll(`[data-${attr}]`))b.onclick=()=>{stop();const next=selected()===b.dataset[attr]?'none':b.dataset[attr];set(next);for(const x of document.querySelectorAll(`[data-${attr}]`))x.setAttribute('aria-pressed',String(x.dataset[attr]===next));ui();update();};$('rhMin').oninput=()=>{$('rhMinValue').value=$('rhMin').value;};ui();
 
 $('tempContours').onchange=ui;
-$('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=({omega:[.1,2,.1,.5],vort:[2,40,2,10],speed:[15,90,15,60]})[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=({all:['Sin umbral',0,1,0],up:['Ascenso neto · hPa',200,5,30],down:['Descenso neto · hPa',200,5,30],rotation:['Rotación anticiclónica · 10⁻⁵ s⁻¹',20,.5,2],cyclone:['Rotación ciclónica · 10⁻⁵ s⁻¹',20,.5,2],jet:['Rapidez media · m/s',100,1,30]})[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('windMode').onchange=()=>{stop();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.level').forEach(e=>e.onchange=()=>{stop();update();});
+$('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=({omega:[.1,2,.1,.5],vort:[2,40,2,10],div:[2,40,2,10],speed:[15,90,15,60]})[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=({all:['Sin umbral',0,1,0],up:['Ascenso neto · hPa',200,5,30],down:['Descenso neto · hPa',200,5,30],rotation:['Rotación anticiclónica · 10⁻⁵ s⁻¹',20,.5,2],cyclone:['Rotación ciclónica · 10⁻⁵ s⁻¹',20,.5,2],jet:['Rapidez media · m/s',100,1,30]})[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('windMode').onchange=()=>{stop();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.level').forEach(e=>e.onchange=()=>{stop();update();});
 for(const id of ['length','speed','rhDensity','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity','thermalDensity','thermalTop','advMin','advDensity','omegaMin','omegaDensity','cloudMin','cloudOpacity','cloudElevation']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
 function syncDiscrete(){
  const sign=$('vortSignSlider'),label=({'-1':'Negativo','0':'Ambos','1':'Positivo'})[sign.value];
@@ -260,10 +262,11 @@ if(nextKey!==volumeKey||maximum!==lastMaximum){
     slowSamples=fastSamples=0;
 }
 const volumeSteps=adaptive&&!maximum?volumeQualities[volumeQuality]:128;
-const lightStride=maximum?1:4;
+const lightStride=maximum?1:lightStrides[volumeQuality];
+const requestedScale=adaptive&&!maximum?volumeScales[volumeQuality]:1;
 module3D(shown)?.draw(blend,volumeSteps,lightStride);
- controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);borders.update(!!draw2D&&draw2D!=='none');renderer.render(scene,camera);geography.update(now);advanceWarm();
- if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());if(adaptive){lines.push('Volumen · '+(maximum?'Máxima':'Automática')+' · '+volumeSteps+'/128 muestras/rayo');if(['rh','temperature3d','omega'].includes(draw3D))lines.push('Iluminación · cada '+lightStride+' muestras como máximo');}const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
+ controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);borders.update(!!draw2D&&draw2D!=='none');const actualScale=volumeRenderer.render(requestedScale);geography.update(now);advanceWarm();
+ if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls+volumeRenderer.extraCalls()} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());if(adaptive){lines.push('Volumen · '+(maximum?'Máxima':'Automática')+' · '+volumeSteps+'/128 muestras/rayo · resolución '+Math.round(actualScale*100)+'%');if(['rh','temperature3d','omega'].includes(draw3D))lines.push('Iluminación · cada '+lightStride+' muestras como máximo');}const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;const measuredFPS=frames*1000/(now-fpsTime);
     if(volumeKey&&!maximum&&!busy&&!preloadTask){
         slowSamples=measuredFPS<28?slowSamples+1:0;
