@@ -1,5 +1,5 @@
 import {scalarLoader} from './data.js?v=120';
-import {createAtmosphericVolume} from './atmospheric_volume.js?v=167';
+import {createAtmosphericVolume} from './atmospheric_volume.js?v=168';
 import {createTemperaturePressure} from './temperature_pressure.js?v=152';
 
 export function createTemperature3D(T,get,scene){
@@ -86,8 +86,8 @@ export function createTemperature3D(T,get,scene){
   }
  }
 
- function draw(blend){
-  if(active==='volume')volume.draw(blend);
+ function draw(blend,volumeSteps=128,lightStride=1){
+  if(active==='volume')volume.draw(blend,volumeSteps,lightStride);
 
   if(active==='map'){
    for(const level of visible)getMap(level).draw(blend);

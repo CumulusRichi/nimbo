@@ -9,12 +9,12 @@ import {get} from './data.js?v=137';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=150';
 import {createTemperature} from './temperature.js?v=167';
 import {createMSLP} from './mslp.js?v=167';
-import {createRH} from './rh.js?v=142';
+import {createRH} from './rh.js?v=168';
 import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=167';
 import {createPWAT,gradient as pwGradient} from './pwat.js?v=167';
-import {createTemperature3D} from './temperature3d.js?v=167';
-import {createTemperatureAdvection} from './temperature_advection.js?v=167';
-import {createOmega} from './omega.js?v=167';
+import {createTemperature3D} from './temperature3d.js?v=168';
+import {createTemperatureAdvection} from './temperature_advection.js?v=168';
+import {createOmega} from './omega.js?v=168';
 import {createWindTubes} from './wind_tubes.js?v=137';
 import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=167';
@@ -27,6 +27,7 @@ const $=id=>document.getElementById(id);
 $('tempContours').checked=false;
 $('regionalCapitals').checked=false;
 $('borders').checked=true;
+$('maxVolumeQuality').checked=false;
 
 let starting=true;
 function startupProgress(value,text){
@@ -85,7 +86,7 @@ let previous2D=null,previous25D=null,previous3D=null,shown=null,prepared=null,sh
 let generation=0,busy=false,playing=false,frameIndex=0,clock=0,times=[],last=performance.now(),acc=0,frames=0,fpsTime=last;
 let playLast=performance.now();
 const volumeQualities=[48,64,96,128];
-let volumeQuality=3,volumeKey='',slowSamples=0,fastSamples=0;
+let volumeQuality=3,volumeKey='',slowSamples=0,fastSamples=0,lastMaximum=false;
 const FRAME_MS=1600;let lastDiag=0,lastLabels=0,lastReadout=0,seekTimer;
 function parseInit(value){
  if(typeof value!=='string'||!value.trim())return null;
@@ -245,20 +246,26 @@ renderer.setAnimationLoop(now=>{
  // Preserve the 30 Hz simulation under normal load. At low FPS, two bounded
  // larger integrations recover elapsed visual time rather than slowing the wind.
  if(draw3D==='wind'&&shown?.windRepresentation!=='tubes'){acc=Math.min(acc+elapsed,.12);const steps=Math.min(2,Math.floor((acc+1e-9)/STEP));if(steps){const dt=steps===2&&acc>STEP*2.5?acc/steps:STEP;for(let i=0;i<steps;i++)wind.step(blend,dt);acc=Math.max(0,acc-steps*dt);}}else acc=0;
- if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);const adaptive=draw3D==='omega'||
+ if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.draw(blend);if(draw2D==='temperature')temperature.draw(blend);if(draw2D==='mslp')pressure.draw(blend);extra2D[draw2D]?.draw(blend);extra25D[shown?.layer25D]?.draw(blend);const maximum=$('maxVolumeQuality').checked;
+const adaptive=draw3D==='omega'||
+    (draw3D==='rh'&&$('rhRepresentation').value==='volume')||
+    (draw3D==='temperature3d'&&!shown?.thermalMap&&$('thermalRepresentation').value==='volume')||
     (draw3D==='vorticity'&&$('vortRepresentation').value==='volume')||
     (draw3D==='temperature_advection'&&$('advRepresentation').value==='volume');
 const nextKey=adaptive?draw3D:'';
-if(nextKey!==volumeKey){
+if(nextKey!==volumeKey||maximum!==lastMaximum){
+    lastMaximum=maximum;
     volumeKey=nextKey;
     volumeQuality=3;
     slowSamples=fastSamples=0;
 }
-module3D(shown)?.draw(blend,adaptive?volumeQualities[volumeQuality]:128);
+const volumeSteps=adaptive&&!maximum?volumeQualities[volumeQuality]:128;
+const lightStride=maximum?1:4;
+module3D(shown)?.draw(blend,volumeSteps,lightStride);
  controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}if(draw3D==='wind'&&shown?.windRepresentation!=='tubes')wind.updateView(now);borders.update(!!draw2D&&draw2D!=='none');renderer.render(scene,camera);geography.update(now);advanceWarm();
- if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
+ if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());if(adaptive){lines.push('Volumen · '+(maximum?'Máxima':'Automática')+' · '+volumeSteps+'/128 muestras/rayo');if(['rh','temperature3d','omega'].includes(draw3D))lines.push('Iluminación · cada '+lightStride+' muestras como máximo');}const details=draw3D==='wind'&&shown?.windRepresentation==='tubes'?windTubes.diagnostics():[];if(details.length)lines.push(...details);else lines.push(draw3D==='rh'?'Volumen de humedad activo':extra3D[draw3D]?'Campo atmosférico activo':'Sin partículas activas');$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;const measuredFPS=frames*1000/(now-fpsTime);
-    if(volumeKey&&!busy&&!preloadTask){
+    if(volumeKey&&!maximum&&!busy&&!preloadTask){
         slowSamples=measuredFPS<28?slowSamples+1:0;
         fastSamples=measuredFPS>48?fastSamples+1:0;
         if(slowSamples>=2&&volumeQuality>0){
