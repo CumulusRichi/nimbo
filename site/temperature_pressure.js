@@ -177,7 +177,7 @@ export function createTemperaturePressure(T,get,scene){
   const interval=Number($('thermalContourInterval').value);
   const fill=$('thermalMapFill').checked;
   const gain=Number($('thermalColorGain').value)/100;
-  const opacity=Number($('thermalDensity').value)/100;
+  const opacity=Number($('thermalMapOpacity').value)/100;
 
   o.mesh.visible=fill;
   o.mesh.material.depthWrite=fill&&opacity>=.99;
@@ -236,19 +236,6 @@ export function createTemperaturePressure(T,get,scene){
    colors.setXYZ(i,...c);
   }
 
-  const info=$('thermalColorRange'+p.level);
-
-  if(info){
-   const low=-20-70/gain;
-   const high=-20+70/gain;
-
-   info.textContent=validCount?
-    `${p.level} hPa: ${low.toFixed(1)} a ${high.toFixed(1)} °C`:
-    `${p.level} hPa: sin datos válidos`;
-
-   info.hidden=false;
-  }
-
   pos.needsUpdate=true;
   colors.needsUpdate=true;
 
@@ -285,6 +272,47 @@ export function createTemperaturePressure(T,get,scene){
 
   lines.set(result,1.5);
   labels.show(result.labels,22);
+ }
+
+ return {load,show,draw};
+}
+
+// Independent geometries and labels for each pressure surface.
+export function createTemperatureMaps(T,get,scene){
+ const maps=new Map(),visible=new Set();
+
+ function getMap(level){
+  if(!maps.has(level))maps.set(level,createTemperaturePressure(T,get,scene));
+  return maps.get(level);
+ }
+
+ async function load(model,t,c){
+  const packs=await Promise.all(c.thermalLevels.map(async level=>({
+   level,pack:await getMap(level).load(model,t,level)
+  })));
+  const m=packs[0]?.pack.m||
+   await get(`site/assets/${model}/temperature_volume/meta.json?v=90`,true);
+  return {m,packs};
+ }
+
+ function show(p){
+  const packs=p?.packs||[];
+  const wanted=new Set(packs.map(x=>x.level));
+
+  for(const level of visible){
+   if(!wanted.has(level))getMap(level).show(null);
+  }
+
+  visible.clear();
+
+  for(const {level,pack} of packs){
+   getMap(level).show(pack);
+   visible.add(level);
+  }
+ }
+
+ function draw(blend){
+  for(const level of visible)getMap(level).draw(blend);
  }
 
  return {load,show,draw};

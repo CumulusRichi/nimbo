@@ -1,22 +1,22 @@
 import {createPairStager} from './texture_pair.js?v=125';
 import * as THREE from 'three';
-export const LEVELS=['10m','1000','925','850','700','600','500','400','250','100'];
+export const LEVELS=['1000','925','850','700','600','500','400','250','100'];
 const PRESSURES=[1000,925,850,700,600,500,400,300,250,200,150,100,50];
 const HISTORY=48,COLS=128,STEP=1/30,BUDGET=12000,midLon=-75,midLat=-20;
+const decoded=new Map(),horizontalCuts=new WeakMap(),assembled=new Map();
 export function createWind({get,scene,renderer,camera,viewport,$}){
 let active=[];
 function texture(data,w,h){const t=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.FloatType);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t;}
 function unpack(b,m){const [ny,nx]=m.shape,n=ny*nx,nc=m.components.length;if(b.byteLength!==n*nc*2)throw Error('Unexpected binary size');const a=new DataView(b),out=new Float32Array(n*4);for(let i=0;i<n;i++){let valid=true;for(let c=0;c<nc;c++){const q=a.getInt16((c*n+i)*2,true);if(q===m.missing_value)valid=false;out[4*i+c]=q*m.scales[c];}out[4*i+3]=valid?1:0;}return texture(out,nx,ny);}
 function addSeed(pts,x,y){const lon=-144+(x+.5)*.5,lat=-70+(y+.5)*.5;if(lon>=viewBounds.x&&lon<=viewBounds.z&&lat>=viewBounds.y&&lat<=viewBounds.w)pts.push(lon,lat);}
 function seedTexture(a,b){const aa=a.image.data,bb=b.image.data,w=a.image.width,h=a.image.height,pts=[];function valid(x,y){return aa[4*(y*w+x)+3]>.5&&bb[4*(y*w+x)+3]>.5;}for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){if(valid(x,y)&&valid(x+1,y)&&valid(x,y+1)&&valid(x+1,y+1))addSeed(pts,x,y);}const count=pts.length/2,width=128,arr=new Float32Array(width*Math.max(1,Math.ceil(count/width))*4);for(let i=0;i<count;i++){arr[4*i]=pts[2*i];arr[4*i+1]=pts[2*i+1];}return {tex:texture(arr,width,Math.max(1,Math.ceil(count/width))),count,width};}
-const decoded=new Map(),horizontalCuts=new WeakMap();
 async function windMeta(model){const m=await get(`site/assets/${model}/wind/meta.json?v=71`,true);if(m.format_version!==5||m.encoding!=='delta-row-u16-gzip'||m.levels.join(',')!==PRESSURES.join(',')||m.shape.join(',')!=='201,277'||m.grid.dx!==.5||m.grid.dy!==.5||m.grid.west!==-144||m.grid.south!==-70||m.dtype!=='int16'||m.byte_order!=='little'||m.components.join(',')!=='ugrdprs,vgrdprs,hgtprs,vvelprs'||m.units.join(',')!=='m/s,m/s,gpm,Pa/s'||m.scales.join(',')!=='0.1,0.1,1,0.01'||m.missing_value!==-32768)throw Error('Metadatos de viento incompatibles');return m;}
 function undoDelta(buf,nc){const nx=277,ny=201;if(buf.byteLength!==nx*ny*nc*2)throw Error('Longitud delta incorrecta');const src=new DataView(buf),out=new ArrayBuffer(buf.byteLength),dst=new DataView(out);for(let row=0;row<ny*nc;row++){let q=0;for(let x=0;x<nx;x++){const i=2*(row*nx+x);q=(q+src.getUint16(i,true))&65535;dst.setUint16(i,q,true);}}return out;}
 async function frame(model,level,m,t){const surface=level==='10m',url=`site/assets/${model}/wind/${surface?'surface/':'pressure/'+level+'_'}${m.frames[t]}?v=71`;if(decoded.has(url)){const p=decoded.get(url);decoded.delete(url);decoded.set(url,p);return p;}const p=get(url).then(b=>undoDelta(b,surface?2:4));decoded.set(url,p);while(decoded.size>64)decoded.delete(decoded.keys().next().value);try{return await p;}catch(e){decoded.delete(url);throw e;}}
 async function load(model,level,t){const m=await windMeta(model);if(t<0||t>=m.frames.length)throw Error('Plazo inválido');const nc=level==='10m'?2:3;const [a,b]=await Promise.all([frame(model,level,m,t),frame(model,level,m,Math.min(t+1,m.frames.length-1))]);const cut=x=>{if(x.byteLength===nc*201*277*2)return x;if(!horizontalCuts.has(x))horizontalCuts.set(x,x.slice(0,nc*201*277*2));return horizontalCuts.get(x);};return {m:{...m,components:m.components.slice(0,nc),scales:m.scales.slice(0,nc)},a:cut(a),b:cut(b)};}
 // 4 by 4 tiled atlas, 277 x 201 per level; RGBA = u,v,height,omega.
 // A sentinel in omega marks a cell invalid; horizontal mode keeps its existing data format.
-const volumes=new Map(),assembled=new Map();
+const volumes=new Map();
 function atlasIndex(l,i){return 4*((Math.floor(l/4)*201+Math.floor(i/277))*1108+(l%4)*277+i%277);}
 if(renderer.capabilities.maxTextureSize<1108)throw Error("GPU: textura máxima inferior a 1108");
 function unpackVolume(buf,m){const n=277*201, nl=PRESSURES.length;if(buf.byteLength!==nl*4*n*2)throw Error('Longitud de volumen incorrecta');const d=new DataView(buf),out=new Float32Array(1108*804*4);for(let l=0;l<nl;l++)for(let i=0;i<n;i++){let valid=true;for(let c=0;c<4;c++){const q=d.getInt16(((l*4+c)*n+i)*2,true);if(q===m.missing_value)valid=false;out[atlasIndex(l,i)+c]=q*m.scales[c];}if(!valid)out[atlasIndex(l,i)+3]=-1e20;}return texture(out,1108,804);}

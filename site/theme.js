@@ -45,7 +45,7 @@ export function initTheme(T,scene){
 
  html[data-theme="light"] button,
  html[data-theme="light"] select,
- html[data-theme="light"] #levels label,
+ html[data-theme="light"] :is(#levels,#pressureLevels) label,
  html[data-theme="light"] #thermalLevels label,
  html[data-theme="light"] #tempLevels label{
   background:#f6ece0;
@@ -54,7 +54,7 @@ export function initTheme(T,scene){
  }
 
  html[data-theme="light"] button[aria-pressed=true],
- html[data-theme="light"] #levels label:has(input:checked),
+ html[data-theme="light"] :is(#levels,#pressureLevels) label:has(input:checked),
  html[data-theme="light"] #thermalLevels label:has(input:checked),
  html[data-theme="light"] #tempLevels label:has(input:checked){
   background:#cce5f7;
