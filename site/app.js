@@ -1,3 +1,4 @@
+import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=178';
 import {initTheme} from './theme.js?v=172';
 import {createThermalMapControls} from './temperature_pressure_ui.js?v=174';
 import * as THREE from 'three';
@@ -503,7 +504,7 @@ $('dewpointContours').checked=false;
 $('dewpointContours').onchange=ui;
 $('pwatMin').style.background=pwGradient;
 $('precipitationMin').style.background=ppGradient.replace(/([0-9.]+)%/g,(_,v)=>(Number(v)/12)+'%');
-$('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=({omega:[.1,2,.1,.5],vort:[2,40,2,10],div:[2,40,2,10],speed:[15,90,15,60]})[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=({all:['Sin umbral',0,1,0],up:['Ascenso neto · hPa',200,5,30],down:['Descenso neto · hPa',200,5,30],rotation:['Rotación anticiclónica · 10⁻⁵ s⁻¹',20,.5,2],cyclone:['Rotación ciclónica · 10⁻⁵ s⁻¹',20,.5,2],jet:['Rapidez media · m/s',100,1,30],convergence:['Convergencia media · 10⁻⁵ s⁻¹',40,.5,2],divergence:['Divergencia media · 10⁻⁵ s⁻¹',40,.5,2]})[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.seedLevel,.pressureLevel').forEach(e=>e.onchange=()=>{stop();ui();update();});
+$('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=TUBE_COLORS[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=TUBE_FILTERS[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.seedLevel,.pressureLevel').forEach(e=>e.onchange=()=>{stop();ui();update();});
 for(const id of ['length','windMin','surfaceLength','surfaceWindMin','pressureLength','pressureWindMin','rhDensity','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity','thermalDensity','thermalTop','advMin','advDensity','omegaMin','omegaDensity','cloudMin','cloudOpacity','cloudElevation']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
 for(const id of ['speed','surfaceSpeed','pressureSpeed']){
  const el=$(id);
@@ -660,6 +661,7 @@ for(const prefix of ["rh","thermal"]){for(const suffix of ["Bottom","Top"]){cons
 function syncRHBounds(changed){const a=$("rhMin"),b=$("rhMax");if(+a.value>+b.value){if(changed===a)a.value=b.value;else b.value=a.value;}$("rhMinValue").value=a.value;$("rhMaxValue").value=b.value;}for(const id of ["rhMin","rhMax"])$(id).oninput=()=>syncRHBounds($(id));syncRHBounds();
 
 // Controles unificados de capas, isosuperficies y altura.
+const configBands={};
 (()=>{
  const style=document.createElement('style');
  style.textContent=`
@@ -796,6 +798,16 @@ function syncRHBounds(changed){const a=$("rhMin"),b=$("rhMax");if(+a.value>+b.va
   mode.addEventListener('change',configureScalar);
   configureScalar();
 
+  configBands[p]={
+   min:cfg.min,max:cfg.max,width:cfg.width,
+   read:()=>({layer:layerValue,iso:isoValue}),
+   write:v=>{
+    layerValue=v.layer;
+    isoValue=v.iso;
+    configureScalar();
+   }
+  };
+
   // Una única barra de altura con dos indicadores.
   const bottom=$(p+'Bottom');
   const top=$(p+'Top');
@@ -856,5 +868,45 @@ function syncRHBounds(changed){const a=$("rhMin"),b=$("rhMax");if(+a.value>+b.va
  syncNewIso();
  ui();
 })();
+
+initConfiguration({
+ $,camera,controls,speeds:WIND_SPEEDS,bands:configBands,
+
+ getLayers:()=>({
+  '2d':layer2D,
+  '2.5d':layer25D,
+  '3d':layer3D
+ }),
+
+ setLayers:v=>{
+  layer2D=v['2d'];
+  layer25D=v['2.5d'];
+  layer3D=v['3d'];
+
+  for(const [attr,value] of [
+   ['layer2d',layer2D],
+   ['layer25d',layer25D],
+   ['layer3d',layer3D]
+  ]){
+   for(const b of document.querySelectorAll('[data-'+attr+']')){
+    b.setAttribute('aria-pressed',String(b.dataset[attr]===value));
+   }
+  }
+ },
+
+ stop,
+
+ finish:async()=>{
+  ui();
+
+  const wanted=key(snapshot(Number($('time').value)));
+
+  if(busy||!shown||key(shown)!==wanted)await update();
+
+  if(!shown||key(shown)!==wanted){
+   throw Error('Configuración aplicada; no se pudieron cargar todos los campos');
+  }
+ }
+});
 }
 start().catch(e=>{document.getElementById("startupLoading")?.remove();document.getElementById("mapLoading").hidden=true;document.getElementById("error").textContent=e.message;document.getElementById("status").textContent="No se pudo iniciar NIMBO";console.error(e);});
