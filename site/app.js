@@ -1,5 +1,5 @@
 import {initTheme} from './theme.js?v=172';
-import {createThermalMapControls} from './temperature_pressure_ui.js?v=172';
+import {createThermalMapControls} from './temperature_pressure_ui.js?v=174';
 import * as THREE from 'three';
 import {createPressureGuide} from './pressure_guide.js?v=123';
 import {createScene} from './scene.js?v=167';
@@ -7,11 +7,12 @@ import {initTerrain} from './terrain.js?v=167';
 import {landMask} from './landmask.js?v=100';
 import {get} from './data.js?v=137';
 import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=172';
-import {createTemperature} from './temperature.js?v=167';
+import {createTemperature} from './temperature.js?v=174';
 import {createMSLP} from './mslp.js?v=167';
 import {createRH} from './rh.js?v=170';
-import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=167';
-import {createPWAT,gradient as pwGradient} from './pwat.js?v=167';
+import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=175';
+import {createPWAT,gradient as pwGradient} from './pwat.js?v=175';
+import {createDewpoint,gradient as dewGradient} from './dewpoint.js?v=175';
 import {createTemperature3D} from './temperature3d.js?v=172';
 import {createTemperatureMaps} from './temperature_pressure.js?v=172';
 import {createTemperatureAdvection} from './temperature_advection.js?v=170';
@@ -21,7 +22,7 @@ import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=170';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=151';
-import {createWind,LEVELS} from './wind.js?v=172';
+import {createWind,LEVELS,WIND_SPEEDS} from './wind.js?v=176';
 import {createGeography,createBorders} from './geography.js?v=167';
 import {createVolumeRenderer} from './volume_resolution.js?v=170';
 async function start(){
@@ -93,7 +94,7 @@ const windEngines=Object.fromEntries(
   return [kind,createWind({get,scene,renderer,camera,viewport,$:controls})];
  })
 );
-const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask)};
+const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask),dewpoint:createDewpoint(THREE,get,scene,floor,mask)};
 const extra25D={freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor),temperature_pressure:createTemperatureMaps(THREE,get,scene)};
 const extra3D={temperature3d:createTemperature3D(THREE,get,scene),vorticity:createVorticity(THREE,get,scene),temperature_advection:createTemperatureAdvection(THREE,get,scene),omega:createOmega(THREE,get,scene)};
 const windTubes=createWindTubes(THREE,scene,$,windEngines.volume.loadVolume,windEngines.volume.windMeta);
@@ -112,15 +113,16 @@ function parseInit(value){
  const iso=value.trim().replace(' ','T');const utc=/Z$|[+-]\d{2}:?\d{2}$/i.test(iso)?iso:iso+'Z';
  const ms=Date.parse(utc);return Number.isFinite(ms)?ms:null;
 }
-function fmtUTC(ms){return new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC';}
+function fmtDate(ms){return new Date(ms).toISOString().slice(0,16).replace('T',' ');}
 let stampKey='';
 function paintStamp(blend){
  const has=shown&&shownInit!==null&&Number.isFinite(times[frameIndex]);
  const minutes=has?Math.round((times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend)*60):null;
  const k=JSON.stringify([has?shown.model:null,has?shownInit:null,minutes]);if(k===stampKey)return;stampKey=k;
  $('forecastModel').textContent=has?(shown.model==='ifs'?'ECMWF IFS':'NOAA GFS'):'Sin campos activos';
- $('forecastInit').textContent=has?'Inicio: '+fmtUTC(shownInit):'Inicio: —';
- $('forecastValid').textContent=has?'Válido: '+fmtUTC(shownInit+minutes*60000):'Válido: —';
+ $('forecastInit').textContent=has?'Análisis: '+fmtDate(shownInit)+' UTC':'Análisis: —';
+ $('forecastValid').textContent=has?'Válido UTC: '+fmtDate(shownInit+minutes*60000):'Válido UTC: —';
+ $('forecastLocal').textContent=has?'Válido Hora Local: '+fmtDate(shownInit+minutes*60000-5*3600000):'Válido Hora Local: —';
 }
 function syncPlay(){const b=$('play');b.innerHTML=playing?'Ⅱ <span>Pausar</span>':'▶ <span>Reproducir</span>';b.setAttribute('aria-pressed',String(playing));b.setAttribute('aria-label',playing?'Pausar pronóstico':'Reproducir pronóstico');}
 function stop(){playing=false;playLast=performance.now();syncPlay();}
@@ -288,6 +290,10 @@ function toggleGroup(selector,visible){
  for(const el of document.querySelectorAll(selector))el.hidden=!visible;
 }
 
+function contrastTicks(values,center,id){
+ const gain=Number($(id).value)/100;
+ return values.map(v=>String(Math.round((center+(v-center)/gain)*10)/10).replace('-','−'));
+}
 function legend(kind,gradient,title,ticks,note=''){
  $(kind==='layer2D'?'baseGradient':kind==='layer25D'?'surfaceGradient':'legend').style.background=gradient;
  setLegend(kind,title,ticks,note);
@@ -302,6 +308,7 @@ function ui(){
 
  toggleGroup('.baseOnly',!['none','wind10m'].includes(layer2D));
  toggleGroup('.tempOnly',layer2D==='temperature');
+ toggleGroup('.dewpointOnly',layer2D==='dewpoint');
  toggleGroup('.pressureOnly',layer2D==='mslp');
  toggleGroup('.pwatOnly',layer2D==='pwat');
  toggleGroup('.precipitationOnly',layer2D==='precipitation');
@@ -331,7 +338,7 @@ function ui(){
    legend('layer2D',
     'linear-gradient(90deg,#323895,#426cb0,#659bc8,#91c4de,#bde2ee,#e5f5ee,#ffffbe,#fee597,#fcba74,#f98e52,#eb5a3a,#cf2827,#a00125)',
     'Temperatura a 2 m · °C',
-    ['−20','−10','0','10','20','30','40'],
+    contrastTicks([-20,-10,0,10,20,30,40],10,'tempColorGain'),
     $('tempContours').checked?'Isotermas cada 2 °C':'');
    break;
 
@@ -344,6 +351,10 @@ function ui(){
   case 'precipitation':
    legend('layer2D',ppGradient,'Precipitación desde inicio · mm',
     ['0','10','20','30','40','50+'],'Saturación cromática desde 50 mm');
+   break;
+
+  case 'dewpoint':
+   legend('layer2D',dewGradient,'Punto de rocío a 2 m · °C',contrastTicks([-40,-20,0,20,40],0,'dewpointColorGain'),$('dewpointContours').checked?'Isolíneas cada 2 °C':'');
    break;
 
   case 'pwat':
@@ -456,6 +467,7 @@ function ui(){
   mslp:'Presión MSL',
   precipitation:'Precipitación',
   pwat:'Agua precipitable',
+  dewpoint:'Punto de rocío 2 m',
   wind10m:'Viento 10 m'
  }[layer2D];
 
@@ -487,8 +499,22 @@ createThermalMapControls(
 for(const [attr,selected,set] of [['layer2d',()=>layer2D,v=>layer2D=v],['layer25d',()=>layer25D,v=>layer25D=v],['layer3d',()=>layer3D,v=>layer3D=v]])for(const b of document.querySelectorAll(`[data-${attr}]`))b.onclick=()=>{stop();const next=selected()===b.dataset[attr]?'none':b.dataset[attr];set(next);for(const x of document.querySelectorAll(`[data-${attr}]`))x.setAttribute('aria-pressed',String(x.dataset[attr]===next));ui();update();};$('rhMin').oninput=()=>{$('rhMinValue').value=$('rhMin').value;};ui();
 
 $('tempContours').onchange=ui;
+$('dewpointContours').checked=false;
+$('dewpointContours').onchange=ui;
+$('pwatMin').style.background=pwGradient;
+$('precipitationMin').style.background=ppGradient.replace(/([0-9.]+)%/g,(_,v)=>(Number(v)/12)+'%');
 $('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=({omega:[.1,2,.1,.5],vort:[2,40,2,10],div:[2,40,2,10],speed:[15,90,15,60]})[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=({all:['Sin umbral',0,1,0],up:['Ascenso neto · hPa',200,5,30],down:['Descenso neto · hPa',200,5,30],rotation:['Rotación anticiclónica · 10⁻⁵ s⁻¹',20,.5,2],cyclone:['Rotación ciclónica · 10⁻⁵ s⁻¹',20,.5,2],jet:['Rapidez media · m/s',100,1,30],convergence:['Convergencia media · 10⁻⁵ s⁻¹',40,.5,2],divergence:['Divergencia media · 10⁻⁵ s⁻¹',40,.5,2]})[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.seedLevel,.pressureLevel').forEach(e=>e.onchange=()=>{stop();ui();update();});
-for(const id of ['length','speed','windMin','surfaceLength','surfaceSpeed','surfaceWindMin','pressureLength','pressureSpeed','pressureWindMin','rhDensity','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity','thermalDensity','thermalTop','advMin','advDensity','omegaMin','omegaDensity','cloudMin','cloudOpacity','cloudElevation']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
+for(const id of ['length','windMin','surfaceLength','surfaceWindMin','pressureLength','pressureWindMin','rhDensity','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity','thermalDensity','thermalTop','advMin','advDensity','omegaMin','omegaDensity','cloudMin','cloudOpacity','cloudElevation']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
+for(const id of ['speed','surfaceSpeed','pressureSpeed']){
+ const el=$(id);
+ const sync=()=>{
+  const speed=WIND_SPEEDS[Number(el.value)];
+  $(id+'Value').value=speed;
+  el.setAttribute('aria-valuetext',speed+'×');
+ };
+ el.oninput=sync;
+ sync();
+}
 function syncDiscrete(){
  const sign=$('vortSignSlider'),label=({'-1':'Negativo','0':'Ambos','1':'Positivo'})[sign.value];
  $('vortSign').value=sign.value;$('vortSignValue').value=label;sign.setAttribute('aria-valuetext',label);$('vortMin').closest('.vortThreshold').dataset.sign=sign.value;
@@ -523,6 +549,7 @@ $('prevTime').onclick=()=>stepTime(-1);$('nextTime').onclick=()=>stepTime(1);
 $('timeMode').onchange=()=>{clock=0;playLast=performance.now();};$('play').onclick=()=>{if(preloadTask)return;playing=!playing;playLast=performance.now();if(playing){if(!busy&&(!shown||key(snapshot(Number($('time').value)))!==key(shown)))update();else warm();}syncPlay();};document.addEventListener('visibilitychange',()=>{last=playLast=performance.now();acc=0;if(!document.hidden)warm();});
 for(const id of ['baseOpacity'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};
 $('tempSmooth').oninput=()=>{$('tempSmoothValue').value=$('tempSmooth').value;};
+for(const id of ['tempColorGain','dewpointColorGain'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;ui();};
 function resize(){const v=$('view');renderer.setSize(v.clientWidth,v.clientHeight,false);viewport.set(v.clientWidth,v.clientHeight);camera.aspect=v.clientWidth/v.clientHeight;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe($('view'));resize();
 renderer.setAnimationLoop(now=>{
  if(document.hidden||starting)return;

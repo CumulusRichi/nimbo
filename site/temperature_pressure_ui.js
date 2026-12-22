@@ -7,16 +7,7 @@ export function createThermalMapControls(panel,levels,onChange,onColorChange){
 
  <h3>Ajustes gráficos</h3>
 
- <label>Contraste cromático
- <output id="thermalColorGainValue">100</output> %
- <input id="thermalColorGain" type="range" min="50" max="400" step="25" value="100">
- </label>
-
- <label>Opacidad del fondo
- <output id="thermalMapOpacityValue">45</output> %
- <input id="thermalMapOpacity" type="range" min="0" max="100" step="1" value="45">
- </label>
-
+<div class="compactControls"><label><span>Opacidad del fondo</span><input id="thermalMapOpacity" type="range" min="0" max="100" step="1" value="45"/><span><output id="thermalMapOpacityValue">45</output> %</span></label><label><span>Contraste cromático</span><input id="thermalColorGain" type="range" min="50" max="400" step="25" value="100"/><span><output id="thermalColorGainValue">100</output> %</span></label></div>
  <label>Intervalo de isotermas
  <select id="thermalContourInterval">
  <option value="1">1 °C</option>

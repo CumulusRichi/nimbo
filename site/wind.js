@@ -1,6 +1,7 @@
 import {createPairStager} from './texture_pair.js?v=125';
 import * as THREE from 'three';
 export const LEVELS=['1000','925','850','700','600','500','400','250','100'];
+export const WIND_SPEEDS=Object.freeze([0.5,1,2,4,10]);
 const PRESSURES=[1000,925,850,700,600,500,400,300,250,200,150,100,50];
 const HISTORY=48,COLS=128,STEP=1/30,BUDGET=12000,midLon=-75,midLat=-20;
 const decoded=new Map(),horizontalCuts=new WeakMap(),assembled=new Map();
@@ -154,7 +155,7 @@ class Layer{
  useSeed(seed){if(this.seed)this.seed.dispose();this.seed=seed.tex;this.sim.uniforms.seeds.value=seed.tex;this.sim.uniforms.seedCount.value=seed.count;this.sim.uniforms.seedWidth.value=seed.width;}
  refreshSeeds(){this.useSeed(this.volume?volumeSeeds(this.volume,this.level):seedTexture(this.a,this.b));}
  disposeFields(){this.clearWarm();releaseVolume(this.volume);this.volume=null;if(this.seed)this.seed.dispose();this.seed=null;if(this.a)this.a.dispose();if(this.b&&this.b!==this.a)this.b.dispose();}
- step(blend,dt=STEP){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=3000*dt*Number($('speed').value)/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
+ step(blend,dt=STEP){this.common.blendTime.value=blend;const u=this.sim.uniforms;u.state.value=this.r.texture;u.tick.value=tick;u.stepSize.value=3000*dt*WIND_SPEEDS[Number($('speed').value)]/111000;u.initial.value=this.initial?1:0;simQuad.material=this.sim;renderer.setRenderTarget(this.w);renderer.render(simScene,simCam);renderer.setRenderTarget(null);[this.r,this.w]=[this.w,this.r];this.mat.uniforms.state.value=this.r.texture;this.initial=false;this.obj.visible=true;}
  draw(blend){this.common.blendTime.value=blend;const u=this.mat.uniforms;u.trailLength.value=Number($('length').value);u.thickness.value=3;u.heightScale.value=Number($('height').value);u.brightness.value=.8;u.windMin.value=Number($('windMin').value);this.g.setDrawRange(0,(u.trailLength.value-1)*6);}
  counts(){if(this.initial)return [0,0,this.n];const out=new Float32Array(COLS*this.rows*4);renderer.readRenderTargetPixels(this.r,0,0,COLS,this.rows,out);let live=0,trail=0;for(let i=0;i<this.n;i++){const age=out[i*4+3];if(Number.isFinite(age)&&age>=0){live++;if(age>=1)trail++;}}return [live,trail,this.n];}
  dispose(){scene.remove(this.obj);this.g.dispose();this.mat.dispose();this.sim.dispose();this.r.dispose();this.w.dispose();this.disposeFields();}
