@@ -33,6 +33,7 @@ export async function forecastPlan(c,get,signal){
  if(c.layer2D==='wind10m')windLevels.add('10m');
  if(c.layer25D==='wind_pressure')for(const l of c.pressureLevels)windLevels.add(String(l));
  if(c.layer25D==='temperature_pressure')for(const l of c.thermalLevels)windLevels.add(String(l));
+ if(c.layer25D==='geopotential')for(const l of c.geopotentialLevels)windLevels.add(String(l));
 
  const fullWind=c.layer25D==='isentropic'||c.layer3D==='omega'||
   (c.layer3D==='wind'&&(c.windRepresentation==='tubes'||c.seedLevels.length>0));

@@ -46,7 +46,7 @@ export function initTheme(T,scene){
  html[data-theme="light"] button,
  html[data-theme="light"] select,
  html[data-theme="light"] :is(#levels,#pressureLevels) label,
- html[data-theme="light"] :is(#thermalLevels,#isentropicLevels) label,
+ html[data-theme="light"] :is(#thermalLevels,#isentropicLevels,#geopotentialLevels) label,
  html[data-theme="light"] #tempLevels label{
   background:#f6ece0;
   color:#203446;
@@ -55,7 +55,7 @@ export function initTheme(T,scene){
 
  html[data-theme="light"] button[aria-pressed=true],
  html[data-theme="light"] :is(#levels,#pressureLevels) label:has(input:checked),
- html[data-theme="light"] :is(#thermalLevels,#isentropicLevels) label:has(input:checked),
+ html[data-theme="light"] :is(#thermalLevels,#isentropicLevels,#geopotentialLevels) label:has(input:checked),
  html[data-theme="light"] #tempLevels label:has(input:checked){
   background:#cce5f7;
   color:#174b70;

@@ -24,6 +24,7 @@ surfaceWindMin surfaceLength surfaceSpeed coverage
 freezeOpacity cloudMin cloudOpacity cloudElevation
 isentropicColor isentropicOpacity isentropicContours isentropicWind
 isentropicSpeed
+geopotentialInterval geopotentialWind geopotentialSpeed
 pressureWindMin pressureLength pressureSpeed
 thermalMapOpacity thermalColorGain thermalContourInterval thermalMapFill
 windRepresentation tubeFilter tubeThreshold tubeColor tubeColorMax tubeDensity tubeFlow
@@ -40,7 +41,8 @@ const levelClasses={
  pressure:'pressureLevel',
  thermal:'thermalLevel',
  seed:'seedLevel',
- isentropic:'isentropicLevel'
+ isentropic:'isentropicLevel',
+ geopotential:'geopotentialLevel'
 };
 
 const layerAttrs={
@@ -49,7 +51,7 @@ const layerAttrs={
  '3d':'layer3d'
 };
 
-const speedIds=['speed','surfaceSpeed','pressureSpeed','isentropicSpeed'];
+const speedIds=['speed','surfaceSpeed','pressureSpeed','isentropicSpeed','geopotentialSpeed'];
 const heightValues=[10,30,60,100,200,500];
 const own=(o,k)=>Object.hasOwn(o,k);
 
@@ -129,6 +131,7 @@ export function initConfiguration({
     }
    }
    delete old.isentropicLevel;delete old.isentropicWindMin;delete old.isentropicLength;
+   delete old.geopotentialFill;delete old.geopotentialOpacity;
    input={...input,controls:old};
   }
   const current=capture();
@@ -170,7 +173,7 @@ export function initConfiguration({
   for(const [k,v] of Object.entries(levels)){
    const allowed=boxes(k).map(e=>+e.value);
    if(!Array.isArray(v)||v.some(x=>!allowed.includes(x))||
-   new Set(v).size!==v.length||(k==='isentropic'&&(v.length<1||v.length>4)))fail('levels.'+k);
+   new Set(v).size!==v.length||(['isentropic','geopotential'].includes(k)&&(v.length<1||v.length>4)))fail('levels.'+k);
   }
 
   for(const [id,v] of Object.entries(values)){

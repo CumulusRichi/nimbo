@@ -1,6 +1,8 @@
 import {scalarLoader} from './data.js?v=137';
 import {contours,lineLayer,contourLabels} from './contours.js?v=151';
 
+import {HEIGHT_PALETTE,paletteTable} from './height_palette.js?v=186';
+
 const NX=277,NY=201,N=NX*NY,NZ=45;
 function sampled(edges,anchors){
  return edges.slice(0,-1).map((lo,i)=>{
@@ -20,14 +22,11 @@ const palettes={
  p:{title:'Presión · hPa',edges:[50,100,200,250,300,350,400,450,500,600,700,800,900,1000],
  colors:['#49466d','#59577c','#626b8e','#6884a0','#759aab','#87a9b0','#9ab8b5','#b0c4b9','#c7ccb6','#d9c9a7','#d1b491','#c19b7d','#aa8069'],
  ticks:[50,300,500,700,1000]},
- h:{title:'Altura geopotencial · km',edges:[0,2000,4000,6000,8000,10000,12000,16000,22000],
- colors:['#173b32','#235e45','#318352','#55a04a','#90bd4b','#bed66c','#e1e99b','#f4f5cf'],
- ticks:[0,4000,8000,12000,16000,22000]},
+ h:HEIGHT_PALETTE,
  speed:{title:'Rapidez · m/s',edges:windEdges,
  colors:sampled(windEdges,[[0,'#67e8fa'],[20,'#66e6a8'],[40,'#f8e16a'],[60,'#fb7655']]),
  ticks:[0,10,20,30,40,50,60]}
 };
-const SIZE=1024;
 const pct=(x,lo,hi)=>100*(x-lo)/(hi-lo);
 
 export const ISENTROPIC_LEGENDS=Object.fromEntries(
@@ -46,24 +45,9 @@ export const ISENTROPIC_LEGENDS=Object.fromEntries(
 }));
 
 function textureTables(T){
- return Object.fromEntries(Object.entries(palettes).map(([k,v])=>{
-  const lo=v.edges[0],hi=v.edges.at(-1);
-  const data=new Uint8Array(SIZE*4);
-  let i=0;
-  for(let j=0;j<SIZE;j++){
-   const x=lo+(hi-lo)*j/(SIZE-1);
-   while(i<v.colors.length-1&&x>=v.edges[i+1])i++;
-   const hex=v.colors[i];
-   for(let c=0;c<3;c++)
-    data[4*j+c]=parseInt(hex.slice(1+2*c,3+2*c),16);
-   data[4*j+3]=255;
-  }
-  const texture=new T.DataTexture(data,SIZE,1,T.RGBAFormat,T.UnsignedByteType);
-  texture.minFilter=texture.magFilter=T.NearestFilter;
-  texture.generateMipmaps=false;
-  texture.needsUpdate=true;
-  return [k,{lo,hi,texture}];
- }));
+ return Object.fromEntries(
+  Object.entries(palettes).map(([k,v])=>[k,paletteTable(T,v)])
+ );
 }
 const finite=Number.isFinite;
 const lerp=(a,b,f)=>f<=0?a:f>=1?b:finite(a)&&finite(b)?a+(b-a)*f:NaN;

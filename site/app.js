@@ -1,6 +1,7 @@
-import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=183';
-import {createIsentropic,ISENTROPIC_LEGENDS} from './isentropic.js?v=184';
-import {initTheme} from './theme.js?v=182';
+import {createGeopotential} from './geopotential.js?v=187';
+import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=187';
+import {createIsentropic,ISENTROPIC_LEGENDS} from './isentropic.js?v=186';
+import {initTheme} from './theme.js?v=185';
 import {createThermalMapControls} from './temperature_pressure_ui.js?v=174';
 import * as THREE from 'three';
 import {createPressureGuide} from './pressure_guide.js?v=123';
@@ -8,7 +9,7 @@ import {createScene} from './scene.js?v=167';
 import {initTerrain} from './terrain.js?v=167';
 import {landMask} from './landmask.js?v=100';
 import {get} from './data.js?v=137';
-import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=179';
+import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=185';
 import {createTemperature} from './temperature.js?v=174';
 import {createMSLP} from './mslp.js?v=167';
 import {createRH} from './rh.js?v=170';
@@ -56,14 +57,14 @@ for(const [attr,id] of [['terrain','terrain']]){
 }
 const W=138,H=100,X=lon=>lon+75,Z=lat=>-20-lat,STEP=1/30;
 
-for(const [id,cls] of [['levels','seedLevel'],['pressureLevels','pressureLevel']]){
+for(const [id,cls] of [['levels','seedLevel'],['pressureLevels','pressureLevel'],['geopotentialLevels','geopotentialLevel']]){
  for(const level of LEVELS){
   const label=document.createElement('label');
   const box=document.createElement('input');
   box.type='checkbox';
   box.className=cls;
   box.value=level;
-  box.checked=level==='925';
+  box.checked=level===(cls==='geopotentialLevel'?'500':'925');
   label.append(box,level);
   $(id).append(label);
  }
@@ -95,15 +96,16 @@ const borders=createBorders($,scene,floor,mask);
 borders.update(true);
 const temperature=createTemperature(THREE,get,scene,floor,mask),pressure=createMSLP(THREE,get,scene,floor,mask),humidity=createRH(THREE,get,scene);
 const windEngines=Object.fromEntries(
- [['surface','surface'],['pressure','pressure'],['volume','']].map(([kind,prefix])=>{
-  const controls=id=>$(prefix&&['windMin','length','speed'].includes(id)?
+ [['surface','surface'],['pressure','pressure'],['volume',''],['geopotential','geopotential']].map(([kind,prefix])=>{
+  const controls=id=>prefix==='geopotential'&&id==='windMin'?{value:0}:
+   prefix==='geopotential'&&id==='length'?{value:30}:$(prefix&&['windMin','length','speed'].includes(id)?
    prefix+id[0].toUpperCase()+id.slice(1):id);
   return [kind,createWind({get,scene,renderer,camera,viewport,$:controls})];
  })
 );
 const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask),dewpoint:createDewpoint(THREE,get,scene,floor,mask)};
 const isentropic=createIsentropic(THREE,get,scene,$,windEngines.volume.loadVolume,()=>createWind({get,scene,renderer,camera,viewport,renderOrder:5,$:id=>id==='windMin'?{value:0}:id==='length'?{value:30}:id==='speed'?$('isentropicSpeed'):$(id)}));
-const extra25D={isentropic,freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor),temperature_pressure:createTemperatureMaps(THREE,get,scene)};
+const extra25D={isentropic,geopotential:createGeopotential(THREE,scene,$,windEngines.geopotential.prepare),freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor),temperature_pressure:createTemperatureMaps(THREE,get,scene)};
 const extra3D={temperature3d:createTemperature3D(THREE,get,scene),vorticity:createVorticity(THREE,get,scene),temperature_advection:createTemperatureAdvection(THREE,get,scene),omega:createOmega(THREE,get,scene)};
 const windTubes=createWindTubes(THREE,scene,$,windEngines.volume.loadVolume,windEngines.volume.windMeta);
 let layer2D='temperature',layer25D='wind_pressure',layer3D='none';
@@ -148,6 +150,8 @@ function snapshot(t){
   pressureLevels:layer25D==='wind_pressure'?selectedLevels('pressureLevel'):[],
   thermalLevels:layer25D==='temperature_pressure'?selectedLevels('thermalLevel').map(Number):[],
   isentropicLevels:layer25D==='isentropic'?selectedLevels('isentropicLevel').map(Number):[],
+  geopotentialLevels:layer25D==='geopotential'?selectedLevels('geopotentialLevel'):[],
+  geopotentialWind:layer25D==='geopotential'&&$('geopotentialWind').checked,
   seedLevels:layer3D==='wind'&&windRepresentation==='particles'?selectedLevels('seedLevel'):[]
  };
 }
@@ -161,6 +165,9 @@ function windRequests(c){
   out.push(['pressure',c.pressureLevels,'horizontal']);
  }
 
+ if(c.layer25D==='geopotential'&&c.geopotentialWind&&c.geopotentialLevels.length){
+  out.push(['geopotential',c.geopotentialLevels,'horizontal']);
+ }
  if(c.layer3D==='wind'&&c.windRepresentation==='particles'&&c.seedLevels.length){
   out.push(['volume',c.seedLevels,'3d']);
  }
@@ -172,7 +179,7 @@ function hasData(c){
  return !!c&&(
   c.layer2D!=='none'||
   ['cloud_cover','freezing_level','isentropic'].includes(c.layer25D)||
-  c.thermalLevels.length>0||
+  c.thermalLevels.length>0||c.geopotentialLevels.length>0||
   windRequests(c).length>0||
   (c.layer3D!=='none'&&(c.layer3D!=='wind'||c.windRepresentation==='tubes'))
  );
@@ -211,7 +218,11 @@ function prepare(c){
  const bm=module2D(c),sm=extra25D[c.layer25D],am=module3D(c);
 
  const winds=windRequests(c).map(([id,levels,mode])=>
-  track(async()=>[id,await windEngines[id].prepare(c.model,c.t,levels,mode)])
+  track(async()=>{
+   const p=await windEngines[id].prepare(c.model,c.t,levels,mode);
+   if(id==='geopotential')p.n=Math.floor((matchMedia('(max-width:700px)').matches?800:1500)/levels.length);
+   return [id,p];
+  })
  );
 
  job.promise=Promise.all([
@@ -328,6 +339,10 @@ function ui(){
  toggleGroup('.pressureWindOnly',layer25D==='wind_pressure');
  $('thermalMapControls').hidden=layer25D!=='temperature_pressure';
  toggleGroup('.isentropicOnly',layer25D==='isentropic');
+ toggleGroup('.geopotentialOnly',layer25D==='geopotential');
+ const countGeo=selectedLevels('geopotentialLevel').length;
+ for(const e of document.querySelectorAll('.geopotentialLevel'))e.disabled=!e.checked&&countGeo>=4;
+ $('geopotentialWindControls').hidden=!$('geopotentialWind').checked;
  const countIso=selectedLevels('isentropicLevel').length;
  for(const e of document.querySelectorAll('.isentropicLevel'))e.disabled=!e.checked&&countIso>=4;
  $('isentropicWindControls').hidden=!$('isentropicWind').checked;
@@ -382,6 +397,13 @@ function ui(){
  }
 
  switch(layer25D){
+  case 'geopotential':{
+   const l=ISENTROPIC_LEGENDS.h;
+   legend('layer25D',l.gradient,l.title,l.ticks,
+    selectedLevels('geopotentialLevel').join(' / ')+' hPa · etiquetas: hPa / gpm');
+   break;
+  }
+
   case 'isentropic':{
    const l=ISENTROPIC_LEGENDS[$('isentropicColor').value];
    legend('layer25D',l.gradient,selectedLevels('isentropicLevel').join(' / ')+' K · '+l.title,l.ticks,'Superficie isentrópica aproximada · '+($('isentropicContours').checked?'isobaras cada 50 hPa':'sin isobaras'));
@@ -494,6 +516,7 @@ function ui(){
   cloud_cover:'Nubosidad',
   temperature_pressure:'Temperatura isobárica',
   isentropic:'Temperatura potencial · '+selectedLevels('isentropicLevel').join(' / ')+' K',
+  geopotential:'Altura geopotencial',
   wind_pressure:'Viento isobárico'
  }[layer25D];
 
@@ -523,6 +546,12 @@ for(const e of document.querySelectorAll('.isentropicLevel'))e.onchange=()=>{
  stop();ui();if(layer25D==='isentropic')update();
 };
 for(const id of ['isentropicColor','isentropicContours','isentropicWind'])$(id).onchange=ui;
+for(const e of document.querySelectorAll('.geopotentialLevel'))e.onchange=()=>{
+ const count=selectedLevels('geopotentialLevel').length;
+ if(count<1||count>4){e.checked=!e.checked;return;}
+ stop();ui();if(layer25D==='geopotential')update();
+};
+$('geopotentialWind').onchange=()=>{stop();ui();if(layer25D==='geopotential')update();};
 $('isentropicOpacity').oninput=()=>{$('isentropicOpacityValue').value=$('isentropicOpacity').value;};
 $('tempContours').onchange=ui;
 $('dewpointContours').checked=false;
@@ -531,7 +560,7 @@ $('pwatMin').style.background=pwGradient;
 $('precipitationMin').style.background=ppGradient.replace(/([0-9.]+)%/g,(_,v)=>(Number(v)/12)+'%');
 $('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=TUBE_COLORS[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=TUBE_FILTERS[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.seedLevel,.pressureLevel').forEach(e=>e.onchange=()=>{stop();ui();update();});
 for(const id of ['length','windMin','surfaceLength','surfaceWindMin','pressureLength','pressureWindMin','rhDensity','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity','thermalDensity','thermalTop','advMin','advDensity','omegaMin','omegaDensity','cloudMin','cloudOpacity','cloudElevation']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
-for(const id of ['speed','surfaceSpeed','pressureSpeed','isentropicSpeed']){
+for(const id of ['speed','surfaceSpeed','pressureSpeed','isentropicSpeed','geopotentialSpeed']){
  const el=$(id);
  const sync=()=>{
   const speed=WIND_SPEEDS[Number(el.value)];
@@ -639,7 +668,7 @@ module3D(shown)?.draw(blend,volumeSteps,lightStride);
  controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}for(const engine of activeWinds)engine.updateView(now);borders.update(!!draw2D&&!['none','wind10m'].includes(draw2D));const actualScale=volumeRenderer.render(requestedScale);geography.update(now);advanceWarm();
  if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls+volumeRenderer.extraCalls()} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());if(shown?.layer25D==='isentropic')lines.push(isentropic.diagnostics());if(adaptive){lines.push('Volumen · '+(maximum?'Máxima':'Automática')+' · '+volumeSteps+'/128 muestras/rayo · resolución '+Math.round(actualScale*100)+'%');if(['rh','temperature3d','omega'].includes(draw3D))lines.push('Iluminación · cada '+lightStride+' muestras como máximo');}for(const [id] of shown?windRequests(shown):[]){
      lines.push(...windEngines[id].diagnostics().map(
-      s=>({surface:'2D',pressure:'2.5D',volume:'3D'}[id])+': '+s
+      s=>({surface:'2D',pressure:'2.5D',geopotential:'2.5D',volume:'3D'}[id])+': '+s
      ));
     }
     if(draw3D==='wind'&&shown?.windRepresentation==='tubes'){

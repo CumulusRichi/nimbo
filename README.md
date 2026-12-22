@@ -39,7 +39,7 @@ análisis de la estructura y dinámica de la atmósfera.
 | Presión a nivel medio del mar | Temperatura isobárica | Temperatura atmosférica |
 | Precipitación acumulada | Viento isobárico | Vorticidad relativa |
 | Agua precipitable parcial | Temperatura potencial | Advección térmica |
-| Viento a 10 m | | Omega |
+| Viento a 10 m | Altura geopotencial | Omega |
 
 La plataforma permite combinar una variable de cada grupo y representar
 simultáneamente múltiples niveles en las variables que lo admiten.
@@ -55,6 +55,7 @@ simultáneamente múltiples niveles en las variables que lo admiten.
 - Isosuperficies de variables atmosféricas.
 - Campos sobre superficies isobáricas.
 - Superficies isentrópicas.
+- Isohipsas coloreadas sobre superficies isobáricas con viento opcional.
 
 Las representaciones disponen de controles de opacidad, umbrales,
 contraste cromático, densidad y velocidad visual, según corresponda.
@@ -92,6 +93,24 @@ La reconstrucción emplea los campos existentes, sin distribuir archivos
 meteorológicos adicionales, y selecciona la rama estable más baja
 sin extrapolación vertical.
 
+## Altura geopotencial
+
+Representación de isohipsas sobre superficies de presión constante,
+orientada al análisis sinóptico de vaguadas, dorsales y circulación
+atmosférica.
+
+- Nueve niveles: 1000, 925, 850, 700, 600, 500, 400, 250 y 100 hPa.
+- Nivel predeterminado: 500 hPa.
+- Hasta cuatro niveles simultáneos.
+- Intervalos de 30, 60 y 120 metros geopotenciales, con selección automática o manual.
+- Isohipsas coloreadas mediante una escala cromática compartida con las superficies isentrópicas.
+- Etiquetas de presión y altura geopotencial.
+- Partículas de viento opcionales sobre las superficies seleccionadas.
+
+La visualización utiliza directamente la altura geopotencial del modelo,
+ya disponible en los campos isobáricos de viento, sin requerir archivos
+meteorológicos adicionales.
+
 ## Configuraciones reutilizables
 
 Las configuraciones de visualización pueden copiarse y cargarse mediante
@@ -114,9 +133,10 @@ de estas configuraciones.
 | Campos atmosféricos multinivel | 0.5° |
 | Altura de la isoterma de 0 °C | 0.5° |
 | Superficies isentrópicas | 0.5° |
+| Isohipsas de altura geopotencial | 0.5° |
 | Relieve | 0.1° |
 
-Los campos isobáricos utilizan 13 niveles entre 1000 y 50 hPa.
+Los datos isobáricos utilizan 13 niveles entre 1000 y 50 hPa. La interfaz ofrece nueve niveles seleccionables entre 1000 y 100 hPa.
 
 Los volúmenes atmosféricos correspondientes se reconstruyen en alturas
 geopotenciales con un espaciamiento vertical de 500 m, hasta 22 km,
