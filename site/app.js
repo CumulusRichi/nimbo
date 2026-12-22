@@ -1,5 +1,6 @@
-import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=178';
-import {initTheme} from './theme.js?v=172';
+import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=183';
+import {createIsentropic,ISENTROPIC_LEGENDS} from './isentropic.js?v=184';
+import {initTheme} from './theme.js?v=182';
 import {createThermalMapControls} from './temperature_pressure_ui.js?v=174';
 import * as THREE from 'three';
 import {createPressureGuide} from './pressure_guide.js?v=123';
@@ -7,7 +8,7 @@ import {createScene} from './scene.js?v=167';
 import {initTerrain} from './terrain.js?v=167';
 import {landMask} from './landmask.js?v=100';
 import {get} from './data.js?v=137';
-import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=172';
+import {available as preloadAvailable,forecastPlan,preloadForecast} from './preload.js?v=179';
 import {createTemperature} from './temperature.js?v=174';
 import {createMSLP} from './mslp.js?v=167';
 import {createRH} from './rh.js?v=170';
@@ -23,7 +24,7 @@ import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=170';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=151';
-import {createWind,LEVELS,WIND_SPEEDS} from './wind.js?v=176';
+import {createWind,LEVELS,WIND_SPEEDS} from './wind.js?v=179';
 import {createGeography,createBorders} from './geography.js?v=167';
 import {createVolumeRenderer} from './volume_resolution.js?v=170';
 async function start(){
@@ -67,6 +68,11 @@ for(const [id,cls] of [['levels','seedLevel'],['pressureLevels','pressureLevel']
   $(id).append(label);
  }
 }
+for(let k=280;k<=380;k+=5){
+ const label=document.createElement('label'),box=document.createElement('input');
+ box.type='checkbox';box.className='isentropicLevel';box.value=k;box.checked=k===320;
+ label.append(box,String(k));$('isentropicLevels').append(label);
+}
 const {scene,renderer,camera,controls,floor}=createScene($,W,H,X,Z);
 const volumeRenderer=createVolumeRenderer(THREE,renderer,scene,camera);
 const geography=createGeography($,scene,camera,renderer,floor,get);
@@ -96,7 +102,8 @@ const windEngines=Object.fromEntries(
  })
 );
 const extra2D={precipitation:createPrecipitation(THREE,get,scene,floor,mask),pwat:createPWAT(THREE,get,scene,floor,mask),dewpoint:createDewpoint(THREE,get,scene,floor,mask)};
-const extra25D={freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor),temperature_pressure:createTemperatureMaps(THREE,get,scene)};
+const isentropic=createIsentropic(THREE,get,scene,$,windEngines.volume.loadVolume,()=>createWind({get,scene,renderer,camera,viewport,renderOrder:5,$:id=>id==='windMin'?{value:0}:id==='length'?{value:30}:id==='speed'?$('isentropicSpeed'):$(id)}));
+const extra25D={isentropic,freezing_level:createFreezingLevel(THREE,get,scene),cloud_cover:createCloudCover(THREE,get,scene,floor),temperature_pressure:createTemperatureMaps(THREE,get,scene)};
 const extra3D={temperature3d:createTemperature3D(THREE,get,scene),vorticity:createVorticity(THREE,get,scene),temperature_advection:createTemperatureAdvection(THREE,get,scene),omega:createOmega(THREE,get,scene)};
 const windTubes=createWindTubes(THREE,scene,$,windEngines.volume.loadVolume,windEngines.volume.windMeta);
 let layer2D='temperature',layer25D='wind_pressure',layer3D='none';
@@ -140,6 +147,7 @@ function snapshot(t){
   layer2D,layer25D,layer3D,windRepresentation,
   pressureLevels:layer25D==='wind_pressure'?selectedLevels('pressureLevel'):[],
   thermalLevels:layer25D==='temperature_pressure'?selectedLevels('thermalLevel').map(Number):[],
+  isentropicLevels:layer25D==='isentropic'?selectedLevels('isentropicLevel').map(Number):[],
   seedLevels:layer3D==='wind'&&windRepresentation==='particles'?selectedLevels('seedLevel'):[]
  };
 }
@@ -163,7 +171,7 @@ function windRequests(c){
 function hasData(c){
  return !!c&&(
   c.layer2D!=='none'||
-  ['cloud_cover','freezing_level'].includes(c.layer25D)||
+  ['cloud_cover','freezing_level','isentropic'].includes(c.layer25D)||
   c.thermalLevels.length>0||
   windRequests(c).length>0||
   (c.layer3D!=='none'&&(c.layer3D!=='wind'||c.windRepresentation==='tubes'))
@@ -319,6 +327,10 @@ function ui(){
  toggleGroup('.cloudOnly',layer25D==='cloud_cover');
  toggleGroup('.pressureWindOnly',layer25D==='wind_pressure');
  $('thermalMapControls').hidden=layer25D!=='temperature_pressure';
+ toggleGroup('.isentropicOnly',layer25D==='isentropic');
+ const countIso=selectedLevels('isentropicLevel').length;
+ for(const e of document.querySelectorAll('.isentropicLevel'))e.disabled=!e.checked&&countIso>=4;
+ $('isentropicWindControls').hidden=!$('isentropicWind').checked;
 
  toggleGroup('.windOnly',layer3D==='wind');
  toggleGroup('.particleOnly',layer3D==='wind'&&$('windRepresentation').value==='particles');
@@ -370,6 +382,11 @@ function ui(){
  }
 
  switch(layer25D){
+  case 'isentropic':{
+   const l=ISENTROPIC_LEGENDS[$('isentropicColor').value];
+   legend('layer25D',l.gradient,selectedLevels('isentropicLevel').join(' / ')+' K · '+l.title,l.ticks,'Superficie isentrópica aproximada · '+($('isentropicContours').checked?'isobaras cada 50 hPa':'sin isobaras'));
+   break;
+  }
 
   case 'freezing_level':
    legend('layer25D','#62b9df','Isoterma 0 °C · km',[],
@@ -476,6 +493,7 @@ function ui(){
   freezing_level:'Isoterma 0 °C',
   cloud_cover:'Nubosidad',
   temperature_pressure:'Temperatura isobárica',
+  isentropic:'Temperatura potencial · '+selectedLevels('isentropicLevel').join(' / ')+' K',
   wind_pressure:'Viento isobárico'
  }[layer25D];
 
@@ -499,6 +517,13 @@ createThermalMapControls(
 );
 for(const [attr,selected,set] of [['layer2d',()=>layer2D,v=>layer2D=v],['layer25d',()=>layer25D,v=>layer25D=v],['layer3d',()=>layer3D,v=>layer3D=v]])for(const b of document.querySelectorAll(`[data-${attr}]`))b.onclick=()=>{stop();const next=selected()===b.dataset[attr]?'none':b.dataset[attr];set(next);for(const x of document.querySelectorAll(`[data-${attr}]`))x.setAttribute('aria-pressed',String(x.dataset[attr]===next));ui();update();};$('rhMin').oninput=()=>{$('rhMinValue').value=$('rhMin').value;};ui();
 
+for(const e of document.querySelectorAll('.isentropicLevel'))e.onchange=()=>{
+ const count=selectedLevels('isentropicLevel').length;
+ if(count<1||count>4){e.checked=!e.checked;return;}
+ stop();ui();if(layer25D==='isentropic')update();
+};
+for(const id of ['isentropicColor','isentropicContours','isentropicWind'])$(id).onchange=ui;
+$('isentropicOpacity').oninput=()=>{$('isentropicOpacityValue').value=$('isentropicOpacity').value;};
 $('tempContours').onchange=ui;
 $('dewpointContours').checked=false;
 $('dewpointContours').onchange=ui;
@@ -506,7 +531,7 @@ $('pwatMin').style.background=pwGradient;
 $('precipitationMin').style.background=ppGradient.replace(/([0-9.]+)%/g,(_,v)=>(Number(v)/12)+'%');
 $('windRepresentation').onchange=()=>{stop();ui();update();};for(const id of ['tubeDensity','tubeThreshold'])$(id).oninput=()=>{$(id+'Value').value=$(id).value;};$('tubeColor').onchange=()=>{const e=$('tubeColorMax'),c=$('tubeColor').value,vals=TUBE_COLORS[c];[e.min,e.max,e.step,e.value]=vals;$('tubeColorMaxValue').value=e.value;ui();};$('tubeColorMax').oninput=()=>{$('tubeColorMaxValue').value=$('tubeColorMax').value;ui();};$('tubeFilter').onchange=()=>{const f=$('tubeFilter').value,e=$('tubeThreshold'),cfg=TUBE_FILTERS[f];$('tubeThresholdLabel').textContent=cfg[0];e.max=cfg[1];e.step=cfg[2];e.value=cfg[3];e.disabled=f==='all';$('tubeThresholdValue').value=e.value;};$('model').onchange=()=>{stop();ui();update();};$('time').oninput=()=>{stop();clearTimeout(seekTimer);++generation;busy=true;loadingJob=null;loadingSince=performance.now();paintLoad();seekTimer=setTimeout(update,90);};document.querySelectorAll('.seedLevel,.pressureLevel').forEach(e=>e.onchange=()=>{stop();ui();update();});
 for(const id of ['length','windMin','surfaceLength','surfaceWindMin','pressureLength','pressureWindMin','rhDensity','pwatMin','precipitationMin','vortMin','vortDensity','freezeOpacity','thermalDensity','thermalTop','advMin','advDensity','omegaMin','omegaDensity','cloudMin','cloudOpacity','cloudElevation']){$(id).oninput=()=>{$(id+'Value').value=$(id).value;};}
-for(const id of ['speed','surfaceSpeed','pressureSpeed']){
+for(const id of ['speed','surfaceSpeed','pressureSpeed','isentropicSpeed']){
  const el=$(id);
  const sync=()=>{
   const speed=WIND_SPEEDS[Number(el.value)];
@@ -612,7 +637,7 @@ const lightStride=maximum?1:lightStrides[volumeQuality];
 const requestedScale=adaptive&&!maximum?volumeScales[volumeQuality]:1;
 module3D(shown)?.draw(blend,volumeSteps,lightStride);
  controls.update();pressureGuide.update();if(now-lastLabels>=180){lastLabels=now;layoutContourLabels(THREE,camera,viewport);}for(const engine of activeWinds)engine.updateView(now);borders.update(!!draw2D&&!['none','wind10m'].includes(draw2D));const actualScale=volumeRenderer.render(requestedScale);geography.update(now);advanceWarm();
- if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls+volumeRenderer.extraCalls()} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());if(adaptive){lines.push('Volumen · '+(maximum?'Máxima':'Automática')+' · '+volumeSteps+'/128 muestras/rayo · resolución '+Math.round(actualScale*100)+'%');if(['rh','temperature3d','omega'].includes(draw3D))lines.push('Iluminación · cada '+lightStride+' muestras como máximo');}for(const [id] of shown?windRequests(shown):[]){
+ if(now-lastDiag>=2000){lastDiag=now;try{const r=renderer.info.render,m=renderer.info.memory;const lines=[`WebGL2 · ${r.calls+volumeRenderer.extraCalls()} llamadas · ${m.textures} texturas`];lines.push(get.diagnostics());if(shown?.layer25D==='isentropic')lines.push(isentropic.diagnostics());if(adaptive){lines.push('Volumen · '+(maximum?'Máxima':'Automática')+' · '+volumeSteps+'/128 muestras/rayo · resolución '+Math.round(actualScale*100)+'%');if(['rh','temperature3d','omega'].includes(draw3D))lines.push('Iluminación · cada '+lightStride+' muestras como máximo');}for(const [id] of shown?windRequests(shown):[]){
      lines.push(...windEngines[id].diagnostics().map(
       s=>({surface:'2D',pressure:'2.5D',volume:'3D'}[id])+': '+s
      ));

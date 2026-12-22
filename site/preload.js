@@ -21,7 +21,8 @@ export async function forecastPlan(c,get,signal){
  }
  else if(c.layer2D!=='none'&&c.layer2D!=='wind10m')await scalar(c.layer2D+'/');
 
- if(c.layer25D==='temperature_pressure'&&c.thermalLevels.length)await scalar('temperature_volume/');
+ if(c.layer25D==='isentropic'){await scalar('temperature_volume/');await scalar('rh/');}
+ else if(c.layer25D==='temperature_pressure'&&c.thermalLevels.length)await scalar('temperature_volume/');
  else if(['freezing_level','cloud_cover'].includes(c.layer25D))await scalar(c.layer25D+'/');
 
  if(c.layer3D==='temperature3d')await scalar('temperature_volume/');
@@ -33,7 +34,7 @@ export async function forecastPlan(c,get,signal){
  if(c.layer25D==='wind_pressure')for(const l of c.pressureLevels)windLevels.add(String(l));
  if(c.layer25D==='temperature_pressure')for(const l of c.thermalLevels)windLevels.add(String(l));
 
- const fullWind=c.layer3D==='omega'||
+ const fullWind=c.layer25D==='isentropic'||c.layer3D==='omega'||
   (c.layer3D==='wind'&&(c.windRepresentation==='tubes'||c.seedLevels.length>0));
 
  if(fullWind||windLevels.size){

@@ -22,6 +22,8 @@ tempColorGain tempSmooth tempContours
 dewpointColorGain dewpointContours
 surfaceWindMin surfaceLength surfaceSpeed coverage
 freezeOpacity cloudMin cloudOpacity cloudElevation
+isentropicColor isentropicOpacity isentropicContours isentropicWind
+isentropicSpeed
 pressureWindMin pressureLength pressureSpeed
 thermalMapOpacity thermalColorGain thermalContourInterval thermalMapFill
 windRepresentation tubeFilter tubeThreshold tubeColor tubeColorMax tubeDensity tubeFlow
@@ -37,7 +39,8 @@ terrain borders regionalCapitals maxVolumeQuality height showIsobars
 const levelClasses={
  pressure:'pressureLevel',
  thermal:'thermalLevel',
- seed:'seedLevel'
+ seed:'seedLevel',
+ isentropic:'isentropicLevel'
 };
 
 const layerAttrs={
@@ -46,7 +49,7 @@ const layerAttrs={
  '3d':'layer3d'
 };
 
-const speedIds=['speed','surfaceSpeed','pressureSpeed'];
+const speedIds=['speed','surfaceSpeed','pressureSpeed','isentropicSpeed'];
 const heightValues=[10,30,60,100,200,500];
 const own=(o,k)=>Object.hasOwn(o,k);
 
@@ -117,6 +120,17 @@ export function initConfiguration({
 
   if(input.version!==1)fail('version (se requiere 1)');
 
+  if(input.controls&&typeof input.controls==='object'&&!Array.isArray(input.controls)){
+   const old={...input.controls},legacy=old.isentropicLevel;
+   if(Object.hasOwn(old,'isentropicLevel')){
+    if(!['string','number'].includes(typeof legacy))fail('controls.isentropicLevel');
+    if(!input.levels||!Object.hasOwn(input.levels,'isentropic')){
+     input={...input,levels:{...input.levels,isentropic:[Number(legacy)]}};
+    }
+   }
+   delete old.isentropicLevel;delete old.isentropicWindMin;delete old.isentropicLength;
+   input={...input,controls:old};
+  }
   const current=capture();
 
   const layers=object(
@@ -156,7 +170,7 @@ export function initConfiguration({
   for(const [k,v] of Object.entries(levels)){
    const allowed=boxes(k).map(e=>+e.value);
    if(!Array.isArray(v)||v.some(x=>!allowed.includes(x))||
-   new Set(v).size!==v.length)fail('levels.'+k);
+   new Set(v).size!==v.length||(k==='isentropic'&&(v.length<1||v.length>4)))fail('levels.'+k);
   }
 
   for(const [id,v] of Object.entries(values)){
