@@ -41,24 +41,24 @@ export function createGeopotential(T,scene,$,prepareWind){
  }
 
  function show(p){
+  const next=p?.packs||[],wanted=new Set(next.map(item=>item.level));
   for(const item of active){
    const o=getMap(item.level);
-   o.lines.clear();
-   o.labels.hide();
+   if(!wanted.has(item.level)){o.lines.clear();o.labels.hide();}
    o.key='';
   }
-  active=p?.packs||[];
+  active=next;
  }
 
  function draw(blend){
   if(!active.length)return;
   const scale=Number($('height').value),mode=$('geopotentialInterval').value;
-  const b=Math.round(blend*10)/10,now=performance.now();
+  const b=blend,now=performance.now();
   for(const p of active){
    const o=getMap(p.level),step=mode==='auto'?intervalFor(p.level):Number(mode);
    const key=[scale,b,step].join(':');
-   if(o.key===key||(o.key&&now-o.last<150))continue;
-   o.key=key;o.last=now;
+   if(o.key===key||(o.key&&b===o.blend&&now-o.last<150))continue;
+   o.key=key;o.last=now;o.blend=b;
    const values=new Float32Array(N),height=new Float32Array(N);
    for(let i=0;i<N;i++){
     const a=p.a[i],z=p.b?p.b[i]:a;

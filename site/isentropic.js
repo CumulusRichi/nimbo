@@ -110,7 +110,7 @@ export function createIsentropic(T,get,scene,$,loadWind,makeWind){
    bb=next===t?aa:frame(model,m,next,temp.b,rh.b,w.b,thetas);
   }else{aa=Promise.all(aa);bb=Promise.all(bb);}
   const [a,b]=await Promise.all([aa,bb]);
-  return {m,model,surfaces:thetas.map((theta,i)=>({theta,a:a[i],b:b[i]}))};
+  return {m,model,t,surfaces:thetas.map((theta,i)=>({theta,a:a[i],b:b[i]}))};
  }
 
  function clearWind(){
@@ -148,14 +148,14 @@ export function createIsentropic(T,get,scene,$,loadWind,makeWind){
 
  function draw(blend,limit){
   if(!o)return;
-  const now=performance.now(),scale=+$('height').value,b=Math.round(blend*5)/5;
+  const now=performance.now(),scale=+$('height').value,b=blend;
   const field=$('isentropicColor').value,iso=$('isentropicContours').checked;
   const opacity=+$('isentropicOpacity').value/100;
   o.mesh.material.uniforms.opacity.value=opacity;
   o.mesh.visible=opacity>0;
   const key=[scale,b,field,iso,limit].join(':');
 
-  if(key!==o.key&&(!o.key||now-o.last>=150)){
+  if(key!==o.key&&(!o.key||b!==o.blend||now-o.last>=150)){
    o.key=key;o.last=now;o.blend=b;
    const g=o.mesh.geometry,pos=g.attributes.position,values=g.attributes.bandValue,mask=g.attributes.bandValid;
    const h=new Float32Array(N),pressure=new Float32Array(N),table=tables[field];
@@ -193,7 +193,12 @@ export function createIsentropic(T,get,scene,$,loadWind,makeWind){
 
  const slots=[];
  function show(p){
-  clearWind();pack=p;lastStep=0;acc=0;
+  const keep=!!(p&&windPack&&p.model===windPack.model&&
+   p.m.forecast_date===windPack.m.forecast_date&&
+   (p.t===windPack.t||p.t===windPack.t+1)&&
+   p.surfaces.map(x=>x.theta).join()===windPack.surfaces.map(x=>x.theta).join());
+  if(!keep){clearWind();lastStep=0;acc=0;}
+  pack=p;
   const surfaces=p?.surfaces||[];
   while(slots.length<surfaces.length)slots.push(surface());
   slots.forEach((s,i)=>s.show(surfaces[i]||null));
@@ -209,12 +214,13 @@ export function createIsentropic(T,get,scene,$,loadWind,makeWind){
   const status=' · '+slots.slice(0,count).map(s=>s.info()).join(' | ');
   if($('isentropicStatus').textContent!==status)$('isentropicStatus').textContent=status;
   if(!$('isentropicWind').checked){clearWind();lastStep=0;acc=0;return;}
-  if(!windPack){
+  if(windPack!==pack){
+   const reset=!windPack;
    wind=wind||makeWind();
    wind.show({vol:null,levels:pack.surfaces.map(p=>String(p.theta)),model:pack.model,
     n:Math.floor((matchMedia('(max-width:700px)').matches?800:1500)/count),
     packs:pack.surfaces.map(p=>({m:{shape:[NY,NX],components:['u','v','h'],scales:[.1,.1,1],missing_value:-32768},
-     a:p.a.flow.buffer,b:p.b.flow.buffer}))},true);
+     a:p.a.flow.buffer,b:p.b.flow.buffer}))},reset);
    windPack=pack;
   }
   const now=performance.now(),elapsed=lastStep?Math.min(.1,(now-lastStep)/1000):1/30;

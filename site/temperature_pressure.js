@@ -103,10 +103,9 @@ export function createTemperaturePressure(T,get,scene){
  }
 
  function show(p){
-  lines.clear();
-  labels.hide();
-
   if(!p){
+   lines.clear();
+   labels.hide();
    if(o){
     scene.remove(o.mesh);
     o.mesh.geometry.dispose();
@@ -183,17 +182,17 @@ export function createTemperaturePressure(T,get,scene){
   o.mesh.material.depthWrite=fill&&opacity>=.99;
   o.mesh.material.uniforms.opacity.value=opacity;
 
-  const b=Math.round(blend*10)/10;
+  const b=blend;
   const key=[scale,interval,fill,b,gain].join(':');
 
   if(key===o.key)return;
 
   const now=performance.now();
 
-  if(o.key&&now-o.last<150)return;
+  if(o.key&&b===o.blend&&now-o.last<150)return;
 
   o.key=key;
-  o.last=now;
+  o.last=now;o.blend=b;
 
   const p=o.p,g=o.mesh.geometry;
   const pos=g.attributes.position;

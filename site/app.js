@@ -1,6 +1,6 @@
-import {createGeopotential} from './geopotential.js?v=187';
+import {createGeopotential} from './geopotential.js?v=192';
 import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=187';
-import {createIsentropic,ISENTROPIC_LEGENDS} from './isentropic.js?v=186';
+import {createIsentropic,ISENTROPIC_LEGENDS} from './isentropic.js?v=192';
 import {initTheme} from './theme.js?v=185';
 import {initMobileUI} from './mobile_ui.js?v=189';
 import {createThermalMapControls} from './temperature_pressure_ui.js?v=174';
@@ -18,13 +18,13 @@ import {createPrecipitation,gradient as ppGradient} from './precipitation.js?v=1
 import {createPWAT,gradient as pwGradient} from './pwat.js?v=175';
 import {createDewpoint,gradient as dewGradient} from './dewpoint.js?v=175';
 import {createTemperature3D} from './temperature3d.js?v=172';
-import {createTemperatureMaps} from './temperature_pressure.js?v=172';
+import {createTemperatureMaps} from './temperature_pressure.js?v=192';
 import {createTemperatureAdvection} from './temperature_advection.js?v=170';
 import {createOmega} from './omega.js?v=170';
-import {createWindTubes} from './wind_tubes.js?v=171';
+import {createWindTubes} from './wind_tubes.js?v=193';
 import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=170';
-import {createFreezingLevel} from './freezing_level.js?v=125';
+import {createFreezingLevel} from './freezing_level.js?v=192';
 import {layoutContourLabels} from './contours.js?v=151';
 import {createWind,LEVELS,WIND_SPEEDS} from './wind.js?v=188';
 import {createGeography,createBorders} from './geography.js?v=167';
@@ -119,6 +119,8 @@ let generation=0,busy=false,playing=false,frameIndex=0,clock=0,times=[],last=per
 let playLast=performance.now();
 const volumeQualities=[48,64,96,128],volumeScales=[.6,.75,.85,1],lightStrides=[8,6,4,4];
 let volumeQuality=3,volumeKey='',slowSamples=0,fastSamples=0,lastMaximum=false;
+const cpuSurfaces=new Set(['isentropic','geopotential','temperature_pressure','freezing_level']);
+let surfaceShown=null,surfaceBlend=0,surfaceLast=-Infinity,surfaceInterval=150;
 const FRAME_MS=1600;let lastDiag=0,lastLabels=0,lastReadout=0,seekTimer;
 function parseInit(value){
  if(typeof value!=='string'||!value.trim())return null;
@@ -301,7 +303,7 @@ async function update(){
  }catch(e){if(token===generation){if(applying){temperature.hide();pressure.show(null);humidity.show(null);for(const v of [...Object.values(extra2D),...Object.values(extra25D),...Object.values(extra3D),windTubes])v.show(null);for(const engine of Object.values(windEngines))engine.clear();shown=null;shownInit=null;previous2D=previous25D=previous3D=null;paintStamp(0);}$('error').textContent=e.message+(shown?' · Se mantiene el último campo disponible':'');$('status').textContent='Campos no disponibles';stop();}}
  finally{if(token===generation){busy=false;loadingJob=null;paintLoad();if(shown&&key(shown)===key(c))warm();}}
 }
-function syncWindRepresentation(){const tube=layer3D==='wind'&&$('windRepresentation').value==='tubes';$('tubeControls').hidden=!tube;$('timeMode').querySelector('option[value="continuous"]').disabled=tube;if(tube&&$('timeMode').value!=='native'){$('timeMode').value='native';clock=0;}}
+function syncWindRepresentation(){const tube=layer3D==='wind'&&$('windRepresentation').value==='tubes';$('tubeControls').hidden=!tube;$('timeMode').querySelector('option[value="continuous"]').disabled=false;}
 const windGradient='linear-gradient(90deg,#67e8fa,#66e6a8,#f8e16a,#fb7655)';
 const thermalGradient='linear-gradient(90deg,#47268f,#387ad4 35.714%,#a6e0f2 64.286%,#fade7d 78.571%,#b81a33)';
 const vortGradient='linear-gradient(90deg,#35258f,#535bc8 25%,#9aacef 37.5%,#e5e7eb 50%,#efa9b6 62.5%,#d83a59 75%,#990d38)';
@@ -611,8 +613,11 @@ function resize(){const v=$('view');renderer.setSize(v.clientWidth,v.clientHeigh
 renderer.setAnimationLoop(now=>{
  if(document.hidden||starting)return;
  const current=performance.now(),elapsed=Math.max(0,Math.min(.12,(current-last)/1000)),playElapsed=Math.max(0,current-playLast);last=playLast=current;
+ const tubular=shown?.layer3D==='wind'&&shown.windRepresentation==='tubes'&&$('timeMode').value==='continuous'&&frameIndex<Number($('time').max);
+ const tubeState=tubular&&!busy&&(playing||clock>0)?
+  (prepared?.error?'unavailable':!prepared?.gpuReady?'pending':windTubes.transitionState()):'idle';
  if(playing&&!busy&&!document.hidden&&hasData(shown)){
-  clock=Math.min(FRAME_MS,clock+playElapsed);
+  if(tubeState!=='pending')clock=Math.min(FRAME_MS,clock+playElapsed);
   if(clock>=FRAME_MS){const max=Number($('time').max),next=frameIndex>=max?0:frameIndex+1;
    if(prepared?.key!==key(snapshot(next)))warm();
    // Do not advance the timeline until the prepared next scene can be committed.
@@ -620,8 +625,8 @@ renderer.setAnimationLoop(now=>{
   }
  }
 
- const blend=$('timeMode').value==='native'||frameIndex>=Number($('time').max)?0:Math.min(1,clock/FRAME_MS);
- if(now-lastReadout>=100){lastReadout=now;paintStamp(blend);if(busy)paintLoad();if(times.length&&times[frameIndex]!==undefined){const h=times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend,minutes=Math.round(h*60);$('hour').textContent=`+${String(Math.floor(minutes/60)).padStart(3,'0')}:${String(minutes%60).padStart(2,'0')} h`;$('validTime').textContent=busy?'Cargando plazo':blend>0&&blend<1?'Interpolado':'Original';}if(!busy&&shown){$('bufferStatus').textContent=prepared?.gpuReady?'Siguiente listo':prepared&&!prepared.error?(prepared.ready?'Preparando GPU…':shown.layer3D==='wind'&&shown.windRepresentation==='tubes'?'Preparando tubos…':'Precargando…'):'';}}
+ const blend=$('timeMode').value==='native'||tubeState==='unavailable'||frameIndex>=Number($('time').max)?0:Math.min(1,clock/FRAME_MS);
+ if(now-lastReadout>=100){lastReadout=now;paintStamp(blend);if(busy)paintLoad();if(times.length&&times[frameIndex]!==undefined){const h=times[frameIndex]+(times[Math.min(frameIndex+1,times.length-1)]-times[frameIndex])*blend,minutes=Math.round(h*60);$('hour').textContent=`+${String(Math.floor(minutes/60)).padStart(3,'0')}:${String(minutes%60).padStart(2,'0')} h`;$('validTime').textContent=busy?'Cargando plazo':blend>0&&blend<1?(tubular?'Transición visual':'Interpolado'):'Original';}if(!busy&&shown){$('bufferStatus').textContent=tubeState==='pending'&&prepared?.gpuReady?'Preparando transición…':tubeState==='unavailable'?'Sin transición · originales':prepared?.gpuReady?'Siguiente listo':prepared&&!prepared.error?(prepared.ready?'Preparando GPU…':shown.layer3D==='wind'&&shown.windRepresentation==='tubes'?'Preparando tubos…':'Precargando…'):'';}}
  const draw2D=shown?.layer2D,draw3D=shown?.layer3D;
  // Preserve the 30 Hz simulation under normal load. At low FPS, two bounded
  // larger integrations recover elapsed visual time rather than slowing the wind.
@@ -648,7 +653,17 @@ renderer.setAnimationLoop(now=>{
  if(draw2D==='mslp')pressure.draw(blend);
 
  extra2D[draw2D]?.draw(blend);
- extra25D[shown?.layer25D]?.draw(blend);
+ if(shown&&cpuSurfaces.has(shown.layer25D)){
+  if(surfaceShown!==shown||
+     (blend!==surfaceBlend&&(blend===0||blend===1||now-surfaceLast>=surfaceInterval))){
+   surfaceShown=shown;surfaceBlend=blend;surfaceLast=now;
+   lastLabels=-Infinity;
+  }
+  extra25D[shown.layer25D].draw(surfaceBlend);
+ }else{
+  surfaceShown=null;
+  extra25D[shown?.layer25D]?.draw(blend);
+ }
 
  const maximum=$('maxVolumeQuality').checked;
 const adaptive=draw3D==='omega'||
@@ -679,6 +694,8 @@ module3D(shown)?.draw(blend,volumeSteps,lightStride);
      lines.push('Campo atmosférico activo');
     }$('live').textContent=lines.join('\n');}catch(e){$('live').textContent='Lectura GPU no disponible';}}
  frames++;if(now-fpsTime>=1000){$('fps').textContent=`${Math.round(frames*1000/(now-fpsTime))} FPS`;const measuredFPS=frames*1000/(now-fpsTime);
+    surfaceInterval=measuredFPS<20?300:measuredFPS<30?220:measuredFPS<48?150:
+      document.body.classList.contains('nimbo-mobile')?130:100;
     if(volumeKey&&!maximum&&!busy&&!preloadTask){
         slowSamples=measuredFPS<28?slowSamples+1:0;
         fastSamples=measuredFPS>48?fastSamples+1:0;
