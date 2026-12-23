@@ -1,0 +1,95 @@
+/* Mobile layout only; the desktop layout and all original controls are retained. */
+.nimboMobileOnly{display:none}
+body.nimbo-mobile{--sheet-peek:40px;--sheet-head:58px;--sheet-bg:#152433;--sheet-line:#365064;--sheet-text:#e0edf5}
+html[data-theme=light] body.nimbo-mobile{--sheet-bg:#eef3f7;--sheet-line:#b9ccda;--sheet-text:#203446}
+body.nimbo-mobile header{display:flex;flex-wrap:nowrap;gap:8px;padding:6px 9px;min-height:45px;align-items:center}
+body.nimbo-mobile header strong{font-size:19px;letter-spacing:.1em}
+body.nimbo-mobile header #togglePanel{display:none}
+body.nimbo-mobile header #fps{font-size:11px;white-space:nowrap}
+body.nimbo-mobile #mobileModel,body.nimbo-mobile #mobileSettingsToggle{display:block;min-height:36px;padding:5px 8px}
+body.nimbo-mobile #mobileSettingsToggle{font-size:20px;min-width:38px}
+body.nimbo-mobile main{min-height:0;position:relative}
+body.nimbo-mobile .stage{margin-bottom:var(--sheet-peek)}
+body.nimbo-mobile #panel{display:block!important;position:absolute;inset:auto 0 0;width:100%;height:var(--sheet-peek);max-width:none;max-height:100%;padding:0;z-index:4;border:1px solid var(--sheet-line);border-bottom:0;border-radius:15px 15px 0 0;background:var(--sheet-bg);overflow:hidden;box-shadow:0 -4px 18px #0003;overscroll-behavior:contain}
+body.nimbo-mobile[data-mobile-sheet=half] #panel{height:52%;min-height:var(--sheet-head);overflow-y:auto}
+body.nimbo-mobile[data-mobile-sheet=full] #panel{height:calc(100% - 8px);overflow-y:auto}
+body.nimbo-mobile #panel>#mobileSheetHead{display:flex!important;position:sticky;top:0;z-index:3;flex-direction:column;height:var(--sheet-head);background:var(--sheet-bg);border-bottom:1px solid var(--sheet-line);padding:0 9px 5px}
+body.nimbo-mobile #mobileSheetGrip{display:flex;justify-content:center;align-items:center;width:100%;height:18px;min-height:18px;padding:0;background:none;border:0;touch-action:none;cursor:ns-resize}
+body.nimbo-mobile #mobileSheetGrip span{width:36px;height:4px;background:#8ca4b6;border-radius:5px}
+body.nimbo-mobile .mobileSheetRow{display:flex;align-items:center;gap:8px;min-height:35px}
+body.nimbo-mobile #mobileSheetTitle{font-size:13px;flex:1;color:var(--sheet-text)}
+body.nimbo-mobile #mobileTabs{display:flex;gap:3px}
+body.nimbo-mobile #mobileTabs button{font-size:12px;min-height:34px;min-width:44px;padding:5px 7px}
+body.nimbo-mobile #mobileTabs button[aria-pressed=true]{border-color:#73c8d7;background:#245365;color:#e9fbff}
+body.nimbo-mobile #mobileSheetClose{min-width:30px;min-height:34px;padding:2px 6px;font-size:18px}
+body.nimbo-mobile[data-mobile-sheet=closed] #mobileSheetClose{display:none}
+body.nimbo-mobile[data-mobile-sheet=closed] #mobileSheetHead{height:var(--sheet-peek);padding:0 7px 1px}
+body.nimbo-mobile[data-mobile-sheet=closed] #mobileSheetGrip{height:8px;min-height:8px}
+body.nimbo-mobile[data-mobile-sheet=closed] #mobileSheetGrip span{height:3px;width:30px}
+body.nimbo-mobile[data-mobile-sheet=closed] .mobileSheetRow{min-height:30px;gap:5px}
+body.nimbo-mobile[data-mobile-sheet=closed] #mobileSheetTitle{font-size:12px}
+body.nimbo-mobile[data-mobile-sheet=closed] #mobileTabs button{min-height:30px;padding:3px 6px}
+body.nimbo-mobile #panel>:where(:not(#mobileSheetHead)){display:none!important}
+body.nimbo-mobile:not([data-mobile-sheet=closed])[data-mobile-tab="2d"] #panel>.layer2d,
+body.nimbo-mobile:not([data-mobile-sheet=closed])[data-mobile-tab="25d"] #panel>.layer25d,
+body.nimbo-mobile:not([data-mobile-sheet=closed])[data-mobile-tab="3d"] #panel>.layer3d,
+body.nimbo-mobile:not([data-mobile-sheet=closed])[data-mobile-tab=settings] #panel>section:not(.layerGroup),
+body.nimbo-mobile:not([data-mobile-sheet=closed])[data-mobile-tab=settings] #panel>.note{display:block!important;margin:8px 10px}
+body.nimbo-mobile #panel .layerGroup{background:transparent;border:0;border-radius:0;padding:5px 2px 12px}
+body.nimbo-mobile #panel .layerGroup>h2{display:none}
+body.nimbo-mobile #panel .variables button{min-height:44px;font-size:12px;padding:7px 5px}
+body.nimbo-mobile #panel :is(#levels,#pressureLevels,#thermalLevels,#isentropicLevels,#geopotentialLevels) label{min-height:34px;font-size:11px}
+body.nimbo-mobile #panel .compactControls label{min-height:33px;font-size:12px;grid-template-columns:minmax(0,1fr) minmax(80px,35%) auto}
+body.nimbo-mobile #panel .compactControls label input[type=range]{width:100%}
+body.nimbo-mobile #panel #mobileSettings{padding:6px 0 10px}
+body.nimbo-mobile #mobileActions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+body.nimbo-mobile #mobileActions button,body.nimbo-mobile #mobileActions select{min-height:40px;font-size:12px;white-space:normal;width:100%}
+body.nimbo-mobile #mobileActions #institutionName{display:block;grid-column:1/-1;max-width:none;font-size:11px;padding:4px 0}
+body.nimbo-mobile #mobileActions .configIcon{height:auto}
+body.nimbo-mobile #copyConfig::after{content:" Copiar guion";font-size:12px}
+body.nimbo-mobile #loadConfig::after{content:" Cargar guion";font-size:12px}
+body.nimbo-mobile #mobileSettings .loadStatus{display:block;max-width:none;min-width:0;margin-top:9px;font-size:11px}
+body.nimbo-mobile #mobileMapTools{display:flex;position:absolute;top:8px;right:8px;z-index:3;flex-direction:column;gap:5px}
+body.nimbo-mobile #mobileMapTools button{width:40px;height:40px;padding:4px;font-size:16px;background:var(--sheet-bg);border-color:var(--sheet-line)}
+body.nimbo-mobile #fullscreen span{display:none}
+body.nimbo-mobile #heightControl{display:none;right:55px;left:auto;top:58px;transform:none}
+body.nimbo-mobile[data-mobile-z=open] #heightControl{display:flex}
+body.nimbo-mobile #forecastStamp{top:8px;left:8px;right:auto;max-width:calc(100% - 62px);text-align:left;pointer-events:auto;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:4px 6px;gap:3px;font-size:10px}
+body.nimbo-mobile #forecastStamp #forecastLocal{grid-column:1;grid-row:1;overflow-wrap:anywhere}
+body.nimbo-mobile #mobileDateToggle{display:block;grid-column:2;grid-row:1;padding:2px 6px;min-width:26px}
+body.nimbo-mobile #forecastStamp :is(#forecastModel,#forecastInit,#forecastValid){grid-column:1/-1}
+body.nimbo-mobile[data-mobile-date=closed] #forecastStamp :is(#forecastModel,#forecastInit,#forecastValid){display:none}
+body.nimbo-mobile #view .badge{top:42px;left:8px;max-width:calc(100% - 64px);font-size:10px;padding:4px 6px}
+body.nimbo-mobile[data-mobile-date=open] #view .badge{visibility:hidden}
+body.nimbo-mobile #mapLoading{top:95px}
+body.nimbo-mobile #error{top:95px}
+body.nimbo-mobile #mobileLegendToggle{display:block;position:absolute;right:8px;bottom:6px;z-index:3;min-height:32px;font-size:11px;padding:5px 9px;background:var(--sheet-bg);border-color:var(--sheet-line)}
+body.nimbo-mobile #legendStack{right:8px;bottom:43px;max-height:55%;width:min(280px,80%);overflow:auto;pointer-events:auto}
+body.nimbo-mobile[data-mobile-legend=closed] #legendStack,
+body.nimbo-mobile:not([data-mobile-sheet=closed]) :is(#legendStack,#mobileLegendToggle){display:none}
+body.nimbo-mobile #player{display:grid;grid-template-columns:auto auto minmax(55px,1fr);gap:6px;padding:6px 8px max(6px,env(safe-area-inset-bottom));align-items:center;flex:none}
+body.nimbo-mobile #player .transport{grid-column:1;grid-row:1;flex-wrap:nowrap;gap:3px;min-width:0}
+body.nimbo-mobile #player .transport button{min-width:32px;width:32px;min-height:36px;padding:4px;font-size:13px}
+body.nimbo-mobile #player #play{min-width:32px}
+body.nimbo-mobile #player #play span{display:none}
+body.nimbo-mobile #player .timeReadout{grid-column:2;grid-row:1;min-width:62px;gap:0}
+body.nimbo-mobile #player #hour{font-size:12px}
+body.nimbo-mobile #player #validTime{font-size:9px}
+body.nimbo-mobile #player .timeline{grid-column:3;grid-row:1;width:100%}
+body.nimbo-mobile #player #timeTicks{display:none}
+body.nimbo-mobile #player #time{min-height:30px}
+@media(orientation:landscape) and (max-height:520px){
+ body.nimbo-mobile .stage{margin-bottom:0}
+ body.nimbo-mobile #panel{left:auto;right:0;width:min(270px,45vw);border-radius:12px 0 0 0}
+ body.nimbo-mobile[data-mobile-sheet=half] #panel{top:0;bottom:0;height:100%;width:min(360px,46vw)}
+ body.nimbo-mobile[data-mobile-sheet=full] #panel{top:0;bottom:0;height:100%;width:min(430px,57vw)}
+ body.nimbo-mobile[data-mobile-sheet=half] .stage{margin-right:min(360px,46vw)}
+ body.nimbo-mobile[data-mobile-sheet=full] .stage{margin-right:min(430px,57vw)}
+ body.nimbo-mobile[data-mobile-sheet=closed] #mobileLegendToggle{bottom:calc(var(--sheet-peek) + 6px)}
+ body.nimbo-mobile[data-mobile-sheet=closed] #legendStack{bottom:calc(var(--sheet-peek) + 43px)}
+}
+@media(max-width:350px){
+ body.nimbo-mobile header{gap:4px}
+ body.nimbo-mobile #player .transport button{min-width:27px;width:27px}
+ body.nimbo-mobile #mobileTabs button{min-width:38px}
+}

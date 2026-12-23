@@ -2,6 +2,7 @@ import {createGeopotential} from './geopotential.js?v=187';
 import {initConfiguration,TUBE_FILTERS,TUBE_COLORS} from './configuration.js?v=187';
 import {createIsentropic,ISENTROPIC_LEGENDS} from './isentropic.js?v=186';
 import {initTheme} from './theme.js?v=185';
+import {initMobileUI} from './mobile_ui.js?v=189';
 import {createThermalMapControls} from './temperature_pressure_ui.js?v=174';
 import * as THREE from 'three';
 import {createPressureGuide} from './pressure_guide.js?v=123';
@@ -87,6 +88,7 @@ for(const [margin,color,opacity] of [[.08,0x7c95a7,.85],[.65,0x324b60,.70]]){
 
 const viewport=new THREE.Vector2();if(matchMedia("(max-width: 700px)").matches)renderer.setPixelRatio(1);
 initTheme(THREE,scene);
+initMobileUI();
 await yieldUI();
 await initTerrain($,scene,floor,W,H,get,startupProgress);
 startupProgress(76,'Preparando entorno meteorológico');
