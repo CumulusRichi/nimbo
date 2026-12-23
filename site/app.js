@@ -25,7 +25,7 @@ import {createCloudCover} from './cloud_cover.js?v=125';
 import {createVorticity} from './vorticity.js?v=170';
 import {createFreezingLevel} from './freezing_level.js?v=125';
 import {layoutContourLabels} from './contours.js?v=151';
-import {createWind,LEVELS,WIND_SPEEDS} from './wind.js?v=179';
+import {createWind,LEVELS,WIND_SPEEDS} from './wind.js?v=188';
 import {createGeography,createBorders} from './geography.js?v=167';
 import {createVolumeRenderer} from './volume_resolution.js?v=170';
 async function start(){
