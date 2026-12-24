@@ -1,8 +1,8 @@
-export function createThermalMapControls(panel,levels,onChange,onColorChange){
- panel.innerHTML=`
+export function createThermalMapControls(panel, levels, onChange, onColorChange) {
+  panel.innerHTML = `
  <h3>Niveles · hPa</h3>
  <div id="thermalLevels">
- ${levels.map(p=>`<label><input type="checkbox" class="thermalLevel" value="${p}" ${Number(p)===850?'checked':''}>${p}</label>`).join('')}
+ ${levels.map((p) => `<label><input type="checkbox" class="thermalLevel" value="${p}" ${Number(p) === 850 ? "checked" : ""}>${p}</label>`).join("")}
  </div>
 
  <h3>Ajustes gráficos</h3>
@@ -20,17 +20,17 @@ export function createThermalMapControls(panel,levels,onChange,onColorChange){
  <label><input type="checkbox" id="thermalMapFill" checked> Color de fondo</label>
  <small>Temperatura reconstruida del volumen en la altura geopotencial del nivel.</small>`;
 
- for(const id of ['thermalColorGain','thermalMapOpacity']){
-  const input=panel.querySelector('#'+id);
-  const output=panel.querySelector('#'+id+'Value');
+  for (const id of ["thermalColorGain", "thermalMapOpacity"]) {
+    const input = panel.querySelector("#" + id);
+    const output = panel.querySelector("#" + id + "Value");
 
-  input.oninput=()=>{
-   output.value=input.value;
-   if(id==='thermalColorGain')onColorChange();
-  };
- }
+    input.oninput = () => {
+      output.value = input.value;
+      if (id === "thermalColorGain") onColorChange();
+    };
+  }
 
- for(const box of panel.querySelectorAll('.thermalLevel')){
-  box.onchange=onChange;
- }
+  for (const box of panel.querySelectorAll(".thermalLevel")) {
+    box.onchange = onChange;
+  }
 }

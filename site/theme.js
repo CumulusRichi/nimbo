@@ -1,8 +1,7 @@
-export function initTheme(T,scene){
+export function initTheme(T, scene) {
+  const style = document.createElement("style");
 
- const style=document.createElement('style');
-
- style.textContent=`
+  style.textContent = `
  html[data-theme="light"]{
   color-scheme:light;
   background:#f6ece0;
@@ -240,48 +239,42 @@ export function initTheme(T,scene){
 
  `;
 
- document.head.append(style);
+  document.head.append(style);
 
- const button=document.createElement('button');
- button.type='button';
- button.id='themeToggle';
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "themeToggle";
 
- document.querySelector('header').append(button);
+  document.querySelector("header").append(button);
 
- let theme='dark';
+  let theme = "dark";
 
- try{
-  if(localStorage.getItem('nimbo-theme')==='light'){
-   theme='light';
+  try {
+    if (localStorage.getItem("nimbo-theme") === "light") {
+      theme = "light";
+    }
+  } catch {}
+
+  function apply() {
+    const light = theme === "light";
+
+    document.documentElement.dataset.theme = theme;
+
+    scene.background = new T.Color(light ? 0xf6ece0 : 0x09131f);
+
+    button.textContent = light ? "☾ Oscuro" : "☀ Claro";
+
+    button.setAttribute("aria-label", light ? "Activar modo oscuro" : "Activar modo claro");
+
+    try {
+      localStorage.setItem("nimbo-theme", theme);
+    } catch {}
   }
- }catch{}
 
- function apply(){
+  button.onclick = () => {
+    theme = theme === "light" ? "dark" : "light";
+    apply();
+  };
 
-  const light=theme==='light';
-
-  document.documentElement.dataset.theme=theme;
-
-  scene.background=new T.Color(
-   light?0xf6ece0:0x09131f
-  );
-
-  button.textContent=light?'☾ Oscuro':'☀ Claro';
-
-  button.setAttribute(
-   'aria-label',
-   light?'Activar modo oscuro':'Activar modo claro'
-  );
-
-  try{
-   localStorage.setItem('nimbo-theme',theme);
-  }catch{}
- }
-
- button.onclick=()=>{
-  theme=theme==='light'?'dark':'light';
   apply();
- };
-
- apply();
 }
