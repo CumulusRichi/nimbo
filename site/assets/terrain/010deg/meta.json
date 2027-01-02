@@ -1,0 +1,36 @@
+{
+  "format_version": 1,
+  "source": "ETOPO_2022_v1_60s_N90W180_surface.tif",
+  "vertical_datum": "EGM2008",
+  "units": "m",
+  "dtype": "int16",
+  "byte_order": "little",
+  "compression": "gzip",
+  "scale_factor": 1,
+  "add_offset": 0,
+  "missing_value": -32768,
+  "shape": [
+    1001,
+    1381
+  ],
+  "dimensions": [
+    "latitude",
+    "longitude"
+  ],
+  "order": "C",
+  "grid": {
+    "west": -144.0,
+    "east": -6.0,
+    "south": -70.0,
+    "north": 30.0,
+    "dx": 0.1,
+    "dy": 0.1,
+    "nx": 1381,
+    "ny": 1001
+  },
+  "resampling": "average",
+  "negative_elevations": "clamped_to_zero",
+  "minimum": 0,
+  "maximum": 5738,
+  "binary_file": "terrain.bin.gz"
+}
